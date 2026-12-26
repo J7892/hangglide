@@ -85,8 +85,8 @@ export function buildLevel(levelIndex) {
       height: 14,
       speedX: (rng() - 0.5) * 4,
       isStorm,
-      darkness: isStorm ? rng() * 0.85 : 0,
-      cycleSpeed: isStorm ? 0.1 + rng() * 0.06 : 0,
+      darkness: isStorm ? rng() * 0.25 : 0,
+      cycleSpeed: isStorm ? 0.08 + rng() * 0.06 : 0,
       phase: rng() * Math.PI * 2,
       dangerRadius: 36,
     });

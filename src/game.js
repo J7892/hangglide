@@ -636,8 +636,8 @@ function updateClouds(dt) {
       cloud.speedX = -Math.abs(cloud.speedX);
     }
 
-    if (cloud.isStorm) {
-      cloud.darkness = 0.5 + 0.5 * Math.sin(elapsed * cloud.cycleSpeed * Math.PI * 2 + cloud.phase);
+    if (cloud.isStorm && cloud.darkness < 1) {
+      cloud.darkness = Math.min(1, cloud.darkness + cloud.cycleSpeed * 0.45 * dt);
     }
   }
 }
@@ -647,14 +647,28 @@ function updateThermalsAndHazards(dt) {
   if (thermalSpawnTimer <= 0) {
     const dir = glider.leg === 'out' ? 1 : -1;
     const ahead = glider.state === 'ready' ? 105 : 95 * dir;
-    const spawnX = Math.min(
+    let spawnX = Math.min(
       level.pylonX - 35,
       Math.max(CLIFF_X + 45, glider.x + ahead + (Math.random() - 0.5) * 60)
     );
 
+    // Ensure new thermal does not overlap any sink zone
+    const thWidth = 34;
+    for (const sz of level.sinkZones) {
+      if (spawnX + thWidth > sz.x - 8 && spawnX < sz.x + sz.width + 8) {
+        const leftOption = sz.x - thWidth - 10;
+        const rightOption = sz.x + sz.width + 10;
+        if (leftOption >= CLIFF_X + 45) {
+          spawnX = leftOption;
+        } else if (rightOption + thWidth <= level.pylonX - 20) {
+          spawnX = rightOption;
+        }
+      }
+    }
+
     level.thermals.push({
       x: Math.round(spawnX),
-      width: 34,
+      width: thWidth,
       bottomY: GROUND_Y - 2,
       topY: MIN_FLIGHT_Y,
       strength: 11,
@@ -864,7 +878,14 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 }
 
 function updateCpuOpponent(dt) {
-  if (gameMode !== '1p_cpu' || racer2.finished || racer2.state === 'crashed') return;
+  if (
+    gameMode !== '1p_cpu' ||
+    racer2.finished ||
+    racer2.state === 'crashed' ||
+    racer2.state === 'landed'
+  ) {
+    return;
+  }
 
   if (racer2.state === 'falling') {
     racer2.vy = Math.min(95, racer2.vy + 110 * dt);
@@ -884,24 +905,92 @@ function updateCpuOpponent(dt) {
 
   if (racer2.state !== 'flying') return;
 
-  racer2.facing = racer2.leg === 'out' ? 1 : -1;
-  let inThermal = false;
+  if (racer2.turnTimer > 0) racer2.turnTimer = Math.max(0, racer2.turnTimer - dt);
+  if (racer2.thermalBoost > 0) racer2.thermalBoost = Math.max(0, racer2.thermalBoost - dt);
+
+  const raceDir = racer2.leg === 'out' ? 1 : -1;
+
+  // Check if CPU is inside a visible thermal
+  let cpuThermal = null;
   for (const th of level.thermals) {
-    if (th.visible && racer2.x >= th.x - 4 && racer2.x <= th.x + th.width + 4) {
-      inThermal = true;
+    if (
+      th.visible &&
+      racer2.x >= th.x - 4 &&
+      racer2.x <= th.x + th.width + 4 &&
+      racer2.y >= th.topY &&
+      racer2.y <= th.bottomY
+    ) {
+      cpuThermal = th;
       break;
     }
   }
 
-  const cpuSpeed = 23 + levelIndex * 2;
-  const targetVx = racer2.facing * (inThermal && racer2.y > 125 ? 8 : cpuSpeed) + level.windX;
-  racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 3);
+  // Check if CPU is inside a sink zone
+  let cpuSink = null;
+  for (const sz of level.sinkZones) {
+    if (
+      racer2.x >= sz.x - 2 &&
+      racer2.x <= sz.x + sz.width + 2 &&
+      racer2.y >= sz.topY &&
+      racer2.y <= sz.bottomY
+    ) {
+      cpuSink = sz;
+      break;
+    }
+  }
 
-  const targetVy = inThermal ? -11 : level.baseSink * 0.85;
-  racer2.vy += (targetVy - racer2.vy) * Math.min(1, dt * 3);
+  // CPU seeks and S-turns inside thermals when below ~125px
+  const needsAltitude = racer2.y > 118;
+  let desiredFacing = raceDir;
+  if (cpuThermal && needsAltitude) {
+    const center = cpuThermal.x + cpuThermal.width * 0.5;
+    if (racer2.x > center + 8 && racer2.facing !== -1) {
+      desiredFacing = -1;
+    } else if (racer2.x < center - 8 && racer2.facing !== 1) {
+      desiredFacing = 1;
+    } else {
+      desiredFacing = racer2.facing;
+    }
+  } else if (needsAltitude) {
+    // Seek nearest visible thermal ahead or nearby
+    let bestTh = null;
+    let bestDist = 75;
+    for (const th of level.thermals) {
+      if (!th.visible) continue;
+      const dist = Math.abs(th.x + th.width * 0.5 - racer2.x);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestTh = th;
+      }
+    }
+    if (bestTh) {
+      desiredFacing = bestTh.x + bestTh.width * 0.5 >= racer2.x ? 1 : -1;
+    }
+  }
+
+  if (desiredFacing !== racer2.facing) {
+    racer2.facing = desiredFacing;
+    racer2.turnTimer = 0.22;
+    if (cpuThermal) {
+      racer2.thermalBoost = 1.4;
+      racer2.vy = Math.min(racer2.vy, -8.5);
+    }
+  }
+
+  // Speed-to-fly: CPU dives slightly faster through sink zones
+  const airspeed = 24 + levelIndex * 1.5 + (cpuSink ? 9 : 0);
+  const turnSlowdown = racer2.turnTimer > 0 ? 0.4 : 1;
+  const targetVx = racer2.facing * airspeed * turnSlowdown + level.windX;
+  racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 4);
+
+  let targetVy = level.baseSink + (cpuSink ? cpuSink.strength + 3 : 0);
+  if (cpuThermal) {
+    targetVy = -2.0 + (racer2.thermalBoost > 0 ? -cpuThermal.strength : 0);
+  }
+  racer2.vy += (targetVy - racer2.vy) * Math.min(1, dt * 3.8);
 
   racer2.x += racer2.vx * dt;
-  racer2.y = Math.max(MIN_FLIGHT_Y + 4, Math.min(GROUND_Y - 10, racer2.y + racer2.vy * dt));
+  racer2.y = Math.max(MIN_FLIGHT_Y + 4, racer2.y + racer2.vy * dt);
 
   // CPU crashes if it hits a dust devil
   for (const dd of level.dustDevils) {
@@ -913,6 +1002,13 @@ function updateCpuOpponent(dt) {
       showBanner('CPU CAUGHT IN DUST DEVIL!', 1.8);
       return;
     }
+  }
+
+  // CPU lands if it sinks to the desert floor
+  if (racer2.y + 5 >= sampleTerrainHeight(racer2.x)) {
+    racer2.state = 'landed';
+    showBanner('CPU LANDED SHORT!', 1.8);
+    return;
   }
 
   if (racer2.leg === 'out' && racer2.x >= level.pylonX - 8) {
