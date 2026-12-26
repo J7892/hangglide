@@ -61,6 +61,9 @@ let thermalSpawnTimer = 2.0;
 let bannerMsg = '';
 let bannerTimer = 0;
 let lastAnnouncement = '';
+let summaryTitle = '';
+let summaryColor = C64.YELLOW;
+let summaryReason = '';
 
 // 2P Turn Match-Up state
 let turnPlayer = 1;
@@ -81,7 +84,8 @@ function createRacer(offsetX = -2) {
     thermalCombo: 0,
     staticCharge: 0,
     leg: 'out',
-    state: 'ready', // 'ready' | 'flying' | 'falling' | 'crashed'
+    state: 'ready', // 'ready' | 'flying' | 'falling' | 'landed' | 'crashed'
+    endReason: '',
     finished: false,
     finishTime: null,
     maxReachX: CLIFF_X + offsetX,
@@ -327,6 +331,8 @@ window.addEventListener('keydown', (e) => {
       (state === 'level_clear' && gameMode === '2p_turn')
     ) {
       startNewGame();
+    } else if (state === 'flight_summary') {
+      continueAfterSummary();
     } else if (state === 'turn_handoff') {
       beginPlayer2Turn();
     } else if (e.key === ' ' && state === 'playing' && glider.state === 'ready') {
@@ -493,12 +499,12 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       racer.maxReachX = racer.x;
     }
 
+    // Hitting a dust devil causes an immediate crash
     for (const dd of level.dustDevils) {
       if (Math.abs(racer.x - dd.x) < 11 && racer.y >= GROUND_Y - dd.height) {
-        racer.vy = -12;
-        racer.turnTimer = 0.35;
-        sidAudio.playTurn();
-        showBanner(`${label} HIT DUST DEVIL!`, 1.2);
+        racer.state = 'crashed';
+        racer.endReason = 'CAUGHT IN A DUST DEVIL!';
+        return 'crashed';
       }
     }
 
@@ -526,6 +532,7 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       if (racer.staticCharge >= 1) {
         racer.staticCharge = 1;
         racer.state = 'falling';
+        racer.endReason = 'STRUCK BY LIGHTNING!';
         racer.vy = 14;
         racer.vx *= 0.3;
         lightningFlash = 0.35;
@@ -555,8 +562,9 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
     }
 
     if (racer.y + 5 >= sampleTerrainHeight(racer.x)) {
-      racer.state = 'crashed';
-      return 'crashed';
+      racer.state = 'landed';
+      racer.endReason = 'SANK OUT - SAFE LANDING';
+      return 'landed';
     }
   } else if (racer.state === 'falling') {
     racer.vy = Math.min(95, racer.vy + 110 * dt);
@@ -565,6 +573,7 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 
     if (racer.y + 5 >= sampleTerrainHeight(racer.x)) {
       racer.state = 'crashed';
+      racer.endReason = racer.endReason || 'CRASHED ON DESERT!';
       return 'crashed';
     }
   }
@@ -612,6 +621,17 @@ function beginPlayer2Turn() {
   announce('Player 2 turn. Press Space to launch.');
 }
 
+function continueAfterSummary() {
+  if (lives <= 0 || gameMode === '2p_sim') {
+    startNewGame();
+  } else {
+    elapsedTime = 0;
+    resetAllRacers();
+    state = 'playing';
+    announce(`Ready on launch cliff. ${lives} ${lives === 1 ? 'glider' : 'gliders'} left.`);
+  }
+}
+
 function handleFinishOrCrash(p1Status, p2Status) {
   if (gameMode === '2p_sim') {
     if (p1Status === 'finished' || p2Status === 'finished') {
@@ -621,31 +641,40 @@ function handleFinishOrCrash(p1Status, p2Status) {
       stateTimer = 0;
       return;
     }
-    if (p1Status === 'crashed' && p2Status === 'crashed') {
-      sidAudio.playCrash();
-      matchWinnerText = 'BOTH CRASHED!';
-      state = 'game_over';
+    const p1Done = glider.state === 'crashed' || glider.state === 'landed';
+    const p2Done = racer2.state === 'crashed' || racer2.state === 'landed';
+    if (p1Status === 'crashed' || p2Status === 'crashed') sidAudio.playCrash();
+    else if (p1Status === 'landed' || p2Status === 'landed') sidAudio.playTurn();
+
+    if (p1Done && p2Done) {
+      summaryTitle = 'FLIGHT OVER';
+      summaryColor = C64.YELLOW;
+      summaryReason = `P1:${glider.state.toUpperCase()}  P2:${racer2.state.toUpperCase()}`;
+      state = 'flight_summary';
       return;
     }
-    if (p1Status === 'crashed' || p2Status === 'crashed') {
-      sidAudio.playCrash();
-      showBanner(p1Status === 'crashed' ? 'P1 CRASHED!' : 'P2 CRASHED!', 1.8);
+    if (p1Status === 'crashed' || p1Status === 'landed') {
+      showBanner(`P1 ${p1Status.toUpperCase()}!`, 1.8);
+    } else if (p2Status === 'crashed' || p2Status === 'landed') {
+      showBanner(`P2 ${p2Status.toUpperCase()}!`, 1.8);
     }
     return;
   }
 
   if (gameMode === '2p_turn') {
-    if (p1Status === 'finished' || p1Status === 'crashed') {
+    if (p1Status === 'finished' || p1Status === 'crashed' || p1Status === 'landed') {
       if (p1Status === 'finished') sidAudio.playGoalFanfare();
-      else sidAudio.playCrash();
+      else if (p1Status === 'crashed') sidAudio.playCrash();
+      else sidAudio.playTurn();
 
       if (turnPlayer === 1) {
         p1TurnTime = p1Status === 'finished' ? elapsedTime : null;
+        summaryReason = p1Status === 'finished' ? 'COURSE COMPLETED!' : glider.endReason;
         state = 'turn_handoff';
-        announce(`Player 1 ${p1TurnTime != null ? `finished in ${formatTime(p1TurnTime)}` : 'crashed'}. Player 2 press Space.`);
+        announce(`Player 1 ${p1TurnTime != null ? `finished in ${formatTime(p1TurnTime)}` : glider.endReason}. Player 2 press Space.`);
       } else {
         p2TurnTime = p1Status === 'finished' ? elapsedTime : null;
-        if (p1TurnTime == null && p2TurnTime == null) matchWinnerText = 'BOTH CRASHED!';
+        if (p1TurnTime == null && p2TurnTime == null) matchWinnerText = 'NO FINISHER!';
         else if (p2TurnTime == null) matchWinnerText = 'PLAYER 1 WINS!';
         else if (p1TurnTime == null) matchWinnerText = 'PLAYER 2 WINS!';
         else if (p1TurnTime < p2TurnTime) matchWinnerText = 'PLAYER 1 WINS!';
@@ -668,18 +697,21 @@ function handleFinishOrCrash(p1Status, p2Status) {
     state = 'level_clear';
     stateTimer = 0;
     announce(`Course ${level.id} complete! Elapsed Time ${formatTime(elapsedTime)}.`);
-  } else if (p1Status === 'crashed') {
-    sidAudio.playCrash();
-    lives -= 1;
-    if (lives <= 0) {
-      saveHighScore();
-      state = 'game_over';
-      stateTimer = 0;
-      announce(`Game over! Final score ${score}.`);
+  } else if (p1Status === 'crashed' || p1Status === 'landed') {
+    if (p1Status === 'crashed') {
+      sidAudio.playCrash();
+      summaryTitle = 'CRASHED!';
+      summaryColor = C64.LIGHT_RED;
     } else {
-      resetAllRacers();
-      announce(`Crashed! ${lives} ${lives === 1 ? 'glider' : 'gliders'} remaining. Press Space to launch.`);
+      sidAudio.playTurn();
+      summaryTitle = 'LANDED';
+      summaryColor = C64.YELLOW;
     }
+    summaryReason = glider.endReason;
+    lives -= 1;
+    saveHighScore();
+    state = 'flight_summary';
+    announce(`${summaryTitle} ${summaryReason}. Elapsed Time ${formatTime(elapsedTime)}.`);
   }
 }
 
@@ -806,7 +838,11 @@ function render() {
   drawClouds(ctx, level.clouds, camX, elapsed);
 
   if (state !== 'title') {
-    if ((gameMode === '1p_cpu' || gameMode === '2p_sim') && !racer2.finished && racer2.state !== 'crashed') {
+    if (
+      (gameMode === '1p_cpu' || gameMode === '2p_sim') &&
+      !racer2.finished &&
+      racer2.state !== 'crashed'
+    ) {
       drawGlider(ctx, racer2, camX, elapsed, true);
     }
     if (glider.state !== 'crashed') {
@@ -852,11 +888,30 @@ function render() {
     drawOverlayBox(
       'PLAYER 1 DONE',
       [
+        { text: summaryReason, color: C64.YELLOW },
         { text: `P1 ELAPSED TIME: ${formatTime(p1TurnTime)}`, color: C64.WHITE },
         { text: 'PLAYER 2 READY ON CLIFF', color: C64.LIGHT_GREEN },
-        { text: 'PRESS SPACE FOR P2 TURN', color: C64.YELLOW },
+        { text: 'PRESS SPACE FOR P2 TURN', color: C64.CYAN },
       ],
       C64.CYAN
+    );
+  } else if (state === 'flight_summary') {
+    const legDesc = glider.leg === 'out' ? 'OUTBOUND TO PYLON' : 'RETURN TO FINISH';
+    const distMeters = Math.max(0, Math.round(glider.maxReachX - CLIFF_X));
+    const nextPrompt =
+      lives <= 0 || gameMode === '2p_sim'
+        ? 'PRESS SPACE TO PLAY AGAIN'
+        : `PRESS SPACE (${lives} ${lives === 1 ? 'GLIDER' : 'GLIDERS'} LEFT)`;
+    drawOverlayBox(
+      summaryTitle,
+      [
+        { text: summaryReason, color: C64.WHITE },
+        { text: `ELAPSED TIME: ${formatTime(elapsedTime)}`, color: C64.CYAN },
+        { text: `LEG: ${legDesc}`, color: C64.LIGHT_GREY },
+        { text: `MAX DIST: ${distMeters}M  SCR: ${score}`, color: C64.LIGHT_GREEN },
+        { text: nextPrompt, color: C64.YELLOW },
+      ],
+      summaryColor
     );
   } else if (state === 'level_clear') {
     if (gameMode === '2p_sim') {
