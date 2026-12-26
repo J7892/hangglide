@@ -30,6 +30,7 @@ const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 const btnStart = document.getElementById('btn-start');
 const btnPause = document.getElementById('btn-pause');
+const btnMenu = document.getElementById('btn-menu');
 const btnSound = document.getElementById('btn-sound');
 const srStatus = document.getElementById('sr-status');
 const touchLeft = document.getElementById('touch-left');
@@ -348,6 +349,24 @@ function togglePause() {
   }
 }
 
+function returnToMenu() {
+  if (netManager.isConnected()) {
+    netManager.cleanup();
+  }
+  if (netDialog && netDialog.open) {
+    netDialog.close();
+  }
+  p1Keys.left = p1Keys.right = p1Keys.up = p1Keys.down = false;
+  p2Keys.left = p2Keys.right = p2Keys.up = p2Keys.down = false;
+  btnPause.setAttribute('aria-pressed', 'false');
+  btnPause.textContent = 'PAUSE';
+  state = 'title';
+  level = buildLevel(0);
+  camX = 0;
+  announce('Main menu. Select a game mode.');
+  canvas.focus();
+}
+
 function toggleMute() {
   const nextMuted = !sidAudio.muted;
   sidAudio.setMuted(nextMuted);
@@ -459,6 +478,8 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (e.key === 'm' || e.key === 'M') {
     toggleMute();
+  } else if (e.key === 'Escape' && state !== 'title') {
+    returnToMenu();
   }
 });
 
@@ -477,6 +498,7 @@ window.addEventListener('keyup', (e) => {
 
 btnStart.addEventListener('click', startNewGame);
 btnPause.addEventListener('click', togglePause);
+if (btnMenu) btnMenu.addEventListener('click', returnToMenu);
 btnSound.addEventListener('click', toggleMute);
 
 canvas.addEventListener('click', () => {
