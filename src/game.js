@@ -11,6 +11,7 @@ import {
   CLIFF_Y,
   MIN_FLIGHT_Y,
   buildLevel,
+  getWindAt,
   sampleTerrainHeight,
 } from './levels.js';
 import {
@@ -188,6 +189,7 @@ function resetAllRacers() {
   p1Keys.left = p1Keys.right = p1Keys.up = p1Keys.down = false;
   p2Keys.left = p2Keys.right = p2Keys.up = p2Keys.down = false;
   camX = 0;
+  physicsAcc = 0;
   activeBolt = null;
   lightningFlash = 0;
   bannerTimer = 0;
@@ -229,7 +231,7 @@ function startNewGame() {
   btnPause.setAttribute('aria-pressed', 'false');
   btnPause.textContent = 'PAUSE';
   if (gameMode === 'net_2p' && netManager.role === 'host') {
-    netManager.send({ t: 'init', lvl: levelIndex, wind: level.windX });
+    netManager.send({ t: 'init', lvl: levelIndex, wind: level.windX, windSeed: level.windSeed });
   }
   announce(`Started ${modeObj.label}. Press Space to launch.`);
   canvas.focus();
@@ -255,22 +257,25 @@ function launchRacers() {
   if (state !== 'playing' || glider.state !== 'ready') return;
   if (gameMode === 'net_2p' && netManager.role === 'guest') return;
 
+  const startX = CLIFF_X + 6;
+  const startVx = 24 + getWindAt(level, startX);
+
   glider.state = 'flying';
-  glider.x = CLIFF_X + 6;
+  glider.x = startX;
   glider.y = CLIFF_Y - 9;
-  glider.vx = 24 + level.windX;
+  glider.vx = startVx;
   glider.vy = -4;
 
   if (gameMode === '1p_cpu' || gameMode === '2p_sim' || gameMode === 'net_2p') {
     racer2.state = 'flying';
     racer2.x = CLIFF_X + 4;
     racer2.y = CLIFF_Y - 12;
-    racer2.vx = 22 + level.windX;
+    racer2.vx = startVx;
     racer2.vy = -3;
   }
 
   if (gameMode === 'net_2p' && netManager.role === 'host') {
-    netManager.send({ t: 'launch' });
+    netManager.send({ t: 'launch', wind: level.windX, windSeed: level.windSeed });
   }
 
   sidAudio.playTurn();
@@ -581,17 +586,24 @@ netManager.onMessage = (msg) => {
     elapsedTime = 0;
     level = buildLevel(levelIndex);
     if (typeof msg.wind === 'number') level.windX = msg.wind;
+    if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
     seedHazards();
     resetAllRacers();
     state = 'playing';
   } else if (msg.t === 'launch') {
+    if (typeof msg.wind === 'number') level.windX = msg.wind;
+    if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
+    const startX = CLIFF_X + 6;
+    const startVx = 24 + getWindAt(level, startX);
     glider.state = 'flying';
-    glider.x = CLIFF_X + 6;
+    glider.x = startX;
     glider.y = CLIFF_Y - 9;
+    glider.vx = startVx;
+    glider.vy = -4;
     racer2.state = 'flying';
     racer2.x = CLIFF_X + 4;
     racer2.y = CLIFF_Y - 12;
-    racer2.vx = 22 + level.windX;
+    racer2.vx = startVx;
     racer2.vy = -3;
     sidAudio.playTurn();
     showBanner('RACE TO THE TURN PYLON!', 2.0);
@@ -599,9 +611,13 @@ netManager.onMessage = (msg) => {
     sidAudio.playThermalWhoosh();
   } else if (msg.t === 'state' && netManager.role === 'guest') {
     elapsedTime = msg.et ?? elapsedTime;
+    if (typeof msg.wind === 'number') level.windX = msg.wind;
+    if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
     if (msg.p1) {
       glider.x = msg.p1.x;
       glider.y = msg.p1.y;
+      glider.vx = msg.p1.vx ?? 0;
+      glider.vy = msg.p1.vy ?? 0;
       glider.facing = msg.p1.f;
       glider.pitch = msg.p1.p;
       glider.turnTimer = msg.p1.tt;
@@ -618,6 +634,8 @@ netManager.onMessage = (msg) => {
   } else if (msg.t === 'p2' && netManager.role === 'host') {
     racer2.x = msg.x;
     racer2.y = msg.y;
+    racer2.vx = msg.vx ?? 0;
+    racer2.vy = msg.vy ?? 0;
     racer2.facing = msg.f;
     racer2.pitch = msg.p;
     racer2.turnTimer = msg.tt;
@@ -770,9 +788,10 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
     else if (ctrlKeys.down) targetPitch = 1;
     racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * 6);
 
+    const localWind = getWindAt(level, racer.x);
     const airspeed = 25 + (racer.pitch > 0 ? 11 : racer.pitch < 0 ? -6 : 0);
     const turnSlowdown = racer.turnTimer > 0 ? 0.4 : 1;
-    const targetVx = racer.facing * airspeed * turnSlowdown + level.windX;
+    const targetVx = racer.facing * airspeed * turnSlowdown + localWind;
     racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
 
     let targetVy = level.baseSink + (racer.pitch > 0 ? 4.0 : racer.pitch < 0 ? -1.5 : 0);
@@ -980,7 +999,7 @@ function updateCpuOpponent(dt) {
   }
 
   // Check if CPU can make final glide to target without hitting any mountain
-  const groundSpeedEst = Math.max(10, 26 + raceDir * level.windX);
+  const groundSpeedEst = Math.max(10, 26 + raceDir * getWindAt(level, racer2.x));
   const glideSinkNeeded = (distToTarget / groundSpeedEst) * level.baseSink + 14;
   let mountainBlocks = false;
   if (level.mountains) {
@@ -1061,7 +1080,7 @@ function updateCpuOpponent(dt) {
   racer2.pitch += (desiredPitch - racer2.pitch) * Math.min(1, dt * 6);
   const airspeed = 25 + (racer2.pitch > 0 ? 11 : racer2.pitch < 0 ? -6 : 0);
   const turnSlowdown = racer2.turnTimer > 0 ? 0.4 : 1;
-  const targetVx = racer2.facing * airspeed * turnSlowdown + level.windX;
+  const targetVx = racer2.facing * airspeed * turnSlowdown + getWindAt(level, racer2.x);
   racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 4.5);
 
   let targetVy = level.baseSink + (racer2.pitch > 0 ? 4.0 : racer2.pitch < 0 ? -1.5 : 0);
@@ -1130,8 +1149,10 @@ function beginPlayer2Turn() {
   turnPlayer = 2;
   elapsedTime = 0;
   const matchWind = level.windX;
+  const matchWindSeed = level.windSeed;
   level = buildLevel(levelIndex);
   level.windX = matchWind;
+  level.windSeed = matchWindSeed;
   seedHazards();
   thermalSpawnTimer = 2.0;
   resetAllRacers();
@@ -1262,15 +1283,24 @@ function updatePlaying(dt) {
   if (gameMode === 'net_2p') {
     if (netManager.role === 'host') {
       p1Status = updateHumanRacer(glider, p1Keys, dt, 'P1', true);
+      // Smoothly extrapolate P2 between 50ms packets
+      if (racer2.state === 'flying' || racer2.state === 'falling') {
+        racer2.x += racer2.vx * dt;
+        racer2.y += racer2.vy * dt;
+      }
       netSyncTimer -= dt;
       if (netSyncTimer <= 0) {
         netSyncTimer = 0.05;
         netManager.send({
           t: 'state',
           et: elapsedTime,
+          wind: level.windX,
+          windSeed: level.windSeed,
           p1: {
             x: glider.x,
             y: glider.y,
+            vx: glider.vx,
+            vy: glider.vy,
             f: glider.facing,
             p: glider.pitch,
             tt: glider.turnTimer,
@@ -1284,7 +1314,11 @@ function updatePlaying(dt) {
       }
       handleFinishOrCrash(p1Status, p2Status);
     } else {
-      // Guest controls racer2 locally
+      // Guest controls racer2 locally and smoothly extrapolates P1 between packets
+      if (glider.state === 'flying' || glider.state === 'falling') {
+        glider.x += glider.vx * dt;
+        glider.y += glider.vy * dt;
+      }
       p2Status = updateHumanRacer(racer2, p1Keys, dt, 'P2', true);
       netSyncTimer -= dt;
       if (netSyncTimer <= 0) {
@@ -1293,6 +1327,8 @@ function updatePlaying(dt) {
           t: 'p2',
           x: racer2.x,
           y: racer2.y,
+          vx: racer2.vx,
+          vy: racer2.vy,
           f: racer2.facing,
           p: racer2.pitch,
           tt: racer2.turnTimer,
@@ -1354,8 +1390,10 @@ function drawHud() {
     drawPixelText(ctx, `GLD:${lives}`, 68, 4, C64.LIGHT_GREEN, 1);
   }
 
-  const windArrow = level.windX >= 0 ? '>' : '<';
-  const windSpd = String(Math.abs(level.windX)).padStart(2, '0');
+  const hudRacer = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
+  const currentWind = getWindAt(level, hudRacer.x);
+  const windArrow = currentWind >= 0 ? '>' : '<';
+  const windSpd = String(Math.abs(currentWind)).padStart(2, '0');
   drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 110, 4, C64.CYAN, 1);
 
   drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 192, 4, C64.LIGHT_GREY, 1);
@@ -1553,9 +1591,11 @@ function render() {
   }
 }
 
+const FIXED_DT = 1 / 60;
+let physicsAcc = 0;
 let lastTime = performance.now();
 function loop(now) {
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const dt = Math.min(0.15, (now - lastTime) / 1000);
   lastTime = now;
 
   if (state === 'title') {
@@ -1564,7 +1604,15 @@ function loop(now) {
     updateClouds(dt);
   } else if (state === 'playing') {
     elapsed += dt;
-    updatePlaying(dt);
+    physicsAcc += dt;
+    while (physicsAcc >= FIXED_DT) {
+      updatePlaying(FIXED_DT);
+      physicsAcc -= FIXED_DT;
+      if (state !== 'playing') {
+        physicsAcc = 0;
+        break;
+      }
+    }
   } else if (state === 'level_clear' && gameMode !== '2p_turn') {
     elapsed += dt;
     stateTimer += dt;

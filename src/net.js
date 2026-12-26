@@ -102,7 +102,7 @@ export class NetManager {
     this.peer = new window.Peer({ debug: 0 });
 
     this.peer.on('open', () => {
-      const conn = this.peer.connect(`${ROOM_PREFIX}${code}`, { reliable: false });
+      const conn = this.peer.connect(`${ROOM_PREFIX}${code}`, { reliable: true });
       this.setupConnection(conn);
     });
 

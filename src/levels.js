@@ -95,10 +95,11 @@ export function buildLevel(levelIndex) {
     });
   }
 
-  // Random wind direction and speed for every race
+  // Random base wind direction and speed + deterministic spatial variation seed
   const windDir = Math.random() < 0.5 ? -1 : 1;
-  const windSpeed = 2 + Math.floor(Math.random() * 9); // 2 to 10
+  const windSpeed = 2 + Math.floor(Math.random() * 8); // 2 to 9
   const windX = windDir * windSpeed;
+  const windSeed = Math.random() * Math.PI * 2;
 
   // 1 or 2 desert mountains along the course that you must climb to clear
   const mountains = [];
@@ -116,6 +117,7 @@ export function buildLevel(levelIndex) {
   return {
     ...def,
     windX,
+    windSeed,
     clouds,
     mountains,
     thermals: [], // Spawned dynamically with pre-spawn whoosh
@@ -127,6 +129,13 @@ export function buildLevel(levelIndex) {
     goalY: GROUND_Y,
     pylonX: goalX + 20,
   };
+}
+
+export function getWindAt(level, x) {
+  const base = level.windX || 0;
+  const seed = level.windSeed || 0;
+  const gust = Math.round(Math.sin(x * 0.0045 + seed) * 4);
+  return Math.max(-12, Math.min(12, base + gust));
 }
 
 export function sampleTerrainHeight(x, mountains = []) {
