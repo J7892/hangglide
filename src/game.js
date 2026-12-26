@@ -32,15 +32,19 @@ const srStatus = document.getElementById('sr-status');
 
 const HIGH_SCORE_KEY = 'hangglider_c64_highscore';
 
-const keys = {
-  left: false,
-  right: false,
-  up: false,
-  down: false,
-};
+const GAME_MODES = [
+  { id: '1p_cpu', label: '1P VS CPU RACE' },
+  { id: '1p_time', label: '1P ELAPSED TIME' },
+  { id: '2p_sim', label: '2P SIMULTANEOUS' },
+  { id: '2p_turn', label: '2P TURN MATCH-UP' },
+];
 
-let state = 'title'; // 'title' | 'playing' | 'paused' | 'level_clear' | 'game_over' | 'victory'
-let gameMode = 'versus'; // 'versus' (1-on-1 pylon race) | 'tet' (Solo Total Elapsed Time)
+const p1Keys = { left: false, right: false, up: false, down: false };
+const p2Keys = { left: false, right: false, up: false, down: false };
+
+let state = 'title'; // 'title' | 'playing' | 'paused' | 'turn_handoff' | 'level_clear' | 'game_over' | 'victory'
+let selectedModeIdx = 0;
+let gameMode = GAME_MODES[0].id;
 let levelIndex = 0;
 let level = buildLevel(0);
 let score = 0;
@@ -48,47 +52,46 @@ let highScore = Number(localStorage.getItem(HIGH_SCORE_KEY) || 0);
 let lives = 3;
 let camX = 0;
 let elapsed = 0;
-let tetTime = 0;
+let elapsedTime = 0;
 let stateTimer = 0;
 let lightningFlash = 0;
 let activeBolt = null;
 let staticBeepTimer = 0;
-let activeThermal = null;
-let activeSink = null;
 let thermalSpawnTimer = 2.0;
 let bannerMsg = '';
 let bannerTimer = 0;
 let lastAnnouncement = '';
 
-const glider = {
-  x: CLIFF_X - 2,
-  y: CLIFF_Y - 6,
-  vx: 0,
-  vy: 0,
-  facing: 1,
-  pitch: 0,
-  turnTimer: 0,
-  thermalBoost: 0,
-  thermalCombo: 0,
-  staticCharge: 0,
-  leg: 'out', // 'out' | 'back'
-  state: 'ready', // 'ready' | 'flying' | 'falling'
-  maxReachX: CLIFF_X - 2,
-};
+// 2P Turn Match-Up state
+let turnPlayer = 1;
+let p1TurnTime = null;
+let p2TurnTime = null;
+let matchWinnerText = '';
 
-const opponent = {
-  x: CLIFF_X - 6,
-  y: CLIFF_Y - 6,
-  vx: 0,
-  vy: 0,
-  facing: 1,
-  pitch: 0,
-  turnTimer: 0,
-  staticCharge: 0,
-  leg: 'out',
-  state: 'ready',
-  finished: false,
-};
+function createRacer(offsetX = -2) {
+  return {
+    x: CLIFF_X + offsetX,
+    y: CLIFF_Y - 6,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    pitch: 0,
+    turnTimer: 0,
+    thermalBoost: 0,
+    thermalCombo: 0,
+    staticCharge: 0,
+    leg: 'out',
+    state: 'ready', // 'ready' | 'flying' | 'falling' | 'crashed'
+    finished: false,
+    finishTime: null,
+    maxReachX: CLIFF_X + offsetX,
+    activeThermal: null,
+    activeSink: null,
+  };
+}
+
+const glider = createRacer(-2);
+const racer2 = createRacer(-8); // Used for CPU in 1p_cpu or P2 in 2p_sim
 
 function announce(msg) {
   if (msg !== lastAnnouncement) {
@@ -102,8 +105,15 @@ function showBanner(msg, duration = 2.2) {
   bannerTimer = duration;
 }
 
+function formatTime(secs) {
+  if (secs == null) return 'DNF';
+  const total = Math.floor(secs);
+  const m = String(Math.floor(total / 60)).padStart(2, '0');
+  const s = String(total % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
 function seedHazards() {
-  // Sink zones (downward air columns between thermals)
   level.sinkZones = [];
   const sinkCount = 2 + levelIndex;
   for (let i = 0; i < sinkCount; i++) {
@@ -118,7 +128,6 @@ function seedHazards() {
     });
   }
 
-  // Swirling desert dust devils
   level.dustDevils = [];
   const devilCount = 2 + levelIndex;
   for (let i = 0; i < devilCount; i++) {
@@ -131,33 +140,13 @@ function seedHazards() {
   }
 }
 
-function resetRacers() {
-  glider.x = CLIFF_X - 2;
-  glider.y = CLIFF_Y - 6;
-  glider.vx = 0;
-  glider.vy = 0;
-  glider.facing = 1;
-  glider.pitch = 0;
-  glider.turnTimer = 0;
-  glider.thermalBoost = 0;
-  glider.thermalCombo = 0;
-  glider.staticCharge = 0;
-  glider.leg = 'out';
-  glider.state = 'ready';
-  glider.maxReachX = CLIFF_X - 2;
+function resetRacer(racer, offsetX) {
+  Object.assign(racer, createRacer(offsetX));
+}
 
-  opponent.x = CLIFF_X - 8;
-  opponent.y = CLIFF_Y - 6;
-  opponent.vx = 0;
-  opponent.vy = 0;
-  opponent.facing = 1;
-  opponent.pitch = 0;
-  opponent.turnTimer = 0;
-  opponent.staticCharge = 0;
-  opponent.leg = 'out';
-  opponent.state = 'ready';
-  opponent.finished = false;
-
+function resetAllRacers() {
+  resetRacer(glider, -2);
+  resetRacer(racer2, -8);
   camX = 0;
   activeBolt = null;
   lightningFlash = 0;
@@ -167,18 +156,23 @@ function resetRacers() {
 function startNewGame() {
   sidAudio.ensureContext();
   sidAudio.stopTitleMusic();
+  gameMode = GAME_MODES[selectedModeIdx].id;
   levelIndex = 0;
   score = 0;
   lives = 3;
-  tetTime = 0;
+  elapsedTime = 0;
+  turnPlayer = 1;
+  p1TurnTime = null;
+  p2TurnTime = null;
+  matchWinnerText = '';
   level = buildLevel(levelIndex);
   seedHazards();
   thermalSpawnTimer = 2.0;
-  resetRacers();
+  resetAllRacers();
   state = 'playing';
   btnPause.setAttribute('aria-pressed', 'false');
   btnPause.textContent = 'PAUSE';
-  announce(`Level 1: ${level.name}. Ready on launch cliff. Press Space to launch.`);
+  announce(`Started ${GAME_MODES[selectedModeIdx].label}. Press Space to launch.`);
   canvas.focus();
 }
 
@@ -187,36 +181,40 @@ function startNextLevel() {
   if (levelIndex >= LEVELS.length) {
     state = 'victory';
     stateTimer = 0;
-    announce(`Champion! Final score ${score}, T.E.T. ${formatTet(tetTime)}.`);
+    announce(`Champion! Final score ${score}, Elapsed Time ${formatTime(elapsedTime)}.`);
     return;
   }
   level = buildLevel(levelIndex);
   seedHazards();
   thermalSpawnTimer = 2.0;
-  resetRacers();
+  resetAllRacers();
   state = 'playing';
-  announce(`Level ${levelIndex + 1}: ${level.name}. Ready on launch cliff.`);
+  announce(`Level ${levelIndex + 1}: ${level.name}. Press Space to launch.`);
 }
 
-function launchGlider() {
+function launchRacers() {
   if (state !== 'playing' || glider.state !== 'ready') return;
+
   glider.state = 'flying';
   glider.x = CLIFF_X + 6;
   glider.y = CLIFF_Y - 9;
   glider.vx = 24 + level.windX;
   glider.vy = -4;
 
-  if (gameMode === 'versus' && opponent.state === 'ready') {
-    opponent.state = 'flying';
-    opponent.x = CLIFF_X + 4;
-    opponent.y = CLIFF_Y - 12;
-    opponent.vx = 22 + level.windX;
-    opponent.vy = -3;
+  if (gameMode === '1p_cpu' || gameMode === '2p_sim') {
+    racer2.state = 'flying';
+    racer2.x = CLIFF_X + 4;
+    racer2.y = CLIFF_Y - 12;
+    racer2.vx = 22 + level.windX;
+    racer2.vy = -3;
   }
 
   sidAudio.playTurn();
-  showBanner('RACE TO THE TURN PYLON!', 2.0);
-  announce('Launched! Race to the turn pylon.');
+  showBanner(
+    gameMode === '2p_turn' ? `PLAYER ${turnPlayer}: GO FOR PYLON!` : 'RACE TO THE TURN PYLON!',
+    2.0
+  );
+  announce('Launched!');
 }
 
 function togglePause() {
@@ -252,20 +250,20 @@ function saveHighScore() {
   }
 }
 
-function handleTurn(newFacing) {
-  if (state !== 'playing' || glider.state !== 'flying') return;
-  if (glider.facing === newFacing) return;
+function turnRacer(racer, newFacing, isP1 = true) {
+  if (state !== 'playing' || racer.state !== 'flying') return;
+  if (racer.facing === newFacing) return;
 
-  glider.facing = newFacing;
-  glider.turnTimer = 0.22;
+  racer.facing = newFacing;
+  racer.turnTimer = 0.22;
   sidAudio.playTurn();
 
-  if (activeThermal) {
-    glider.thermalBoost = 1.4;
-    glider.thermalCombo = Math.min(6, glider.thermalCombo + 1);
-    glider.vy = Math.min(glider.vy, -12);
-    score += 20 * glider.thermalCombo;
-    sidAudio.playThermalLift(glider.thermalCombo);
+  if (racer.activeThermal) {
+    racer.thermalBoost = 1.4;
+    racer.thermalCombo = Math.min(6, racer.thermalCombo + 1);
+    racer.vy = Math.min(racer.vy, -12);
+    if (isP1) score += 20 * racer.thermalCombo;
+    sidAudio.playThermalLift(racer.thermalCombo);
   }
 }
 
@@ -274,27 +272,65 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
 
-  if (state === 'title' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-    gameMode = gameMode === 'versus' ? 'tet' : 'versus';
-    sidAudio.playTurn();
-    return;
+  if (state === 'title') {
+    if (e.key === 'ArrowUp') {
+      selectedModeIdx = (selectedModeIdx - 1 + GAME_MODES.length) % GAME_MODES.length;
+      sidAudio.playTurn();
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      selectedModeIdx = (selectedModeIdx + 1) % GAME_MODES.length;
+      sidAudio.playTurn();
+      return;
+    }
+    if (e.key >= '1' && e.key <= '4') {
+      selectedModeIdx = Number(e.key) - 1;
+      sidAudio.playTurn();
+      return;
+    }
   }
 
+  // Player 1 controls (Arrow keys)
   if (e.key === 'ArrowLeft') {
-    if (!keys.left) handleTurn(-1);
-    keys.left = true;
+    if (!p1Keys.left) turnRacer(glider, -1, true);
+    p1Keys.left = true;
   } else if (e.key === 'ArrowRight') {
-    if (!keys.right) handleTurn(1);
-    keys.right = true;
+    if (!p1Keys.right) turnRacer(glider, 1, true);
+    p1Keys.right = true;
   } else if (e.key === 'ArrowUp') {
-    keys.up = true;
+    p1Keys.up = true;
   } else if (e.key === 'ArrowDown') {
-    keys.down = true;
-  } else if (e.key === ' ' || e.key === 'Enter') {
-    if (state === 'title' || state === 'game_over' || state === 'victory') {
+    p1Keys.down = true;
+  }
+
+  // Player 2 controls (WASD for 2P Simultaneous)
+  if (gameMode === '2p_sim') {
+    const k = e.key.toLowerCase();
+    if (k === 'a') {
+      if (!p2Keys.left) turnRacer(racer2, -1, false);
+      p2Keys.left = true;
+    } else if (k === 'd') {
+      if (!p2Keys.right) turnRacer(racer2, 1, false);
+      p2Keys.right = true;
+    } else if (k === 'w') {
+      p2Keys.up = true;
+    } else if (k === 's') {
+      p2Keys.down = true;
+    }
+  }
+
+  if (e.key === ' ' || e.key === 'Enter') {
+    if (
+      state === 'title' ||
+      state === 'game_over' ||
+      state === 'victory' ||
+      (state === 'level_clear' && gameMode === '2p_turn')
+    ) {
       startNewGame();
+    } else if (state === 'turn_handoff') {
+      beginPlayer2Turn();
     } else if (e.key === ' ' && state === 'playing' && glider.state === 'ready') {
-      launchGlider();
+      launchRacers();
     } else if (e.key === ' ' && (state === 'playing' || state === 'paused')) {
       togglePause();
     }
@@ -304,10 +340,16 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (e.key === 'ArrowLeft') keys.left = false;
-  else if (e.key === 'ArrowRight') keys.right = false;
-  else if (e.key === 'ArrowUp') keys.up = false;
-  else if (e.key === 'ArrowDown') keys.down = false;
+  if (e.key === 'ArrowLeft') p1Keys.left = false;
+  else if (e.key === 'ArrowRight') p1Keys.right = false;
+  else if (e.key === 'ArrowUp') p1Keys.up = false;
+  else if (e.key === 'ArrowDown') p1Keys.down = false;
+
+  const k = e.key.toLowerCase();
+  if (k === 'a') p2Keys.left = false;
+  else if (k === 'd') p2Keys.right = false;
+  else if (k === 'w') p2Keys.up = false;
+  else if (k === 's') p2Keys.down = false;
 });
 
 btnStart.addEventListener('click', startNewGame);
@@ -316,9 +358,7 @@ btnSound.addEventListener('click', toggleMute);
 
 canvas.addEventListener('click', () => {
   sidAudio.ensureContext();
-  if (state === 'title') {
-    sidAudio.startTitleMusic();
-  }
+  if (state === 'title') sidAudio.startTitleMusic();
   canvas.focus();
 });
 
@@ -379,7 +419,6 @@ function updateThermalsAndHazards(dt) {
     }
   }
 
-  // Drift dust devils gently with the wind
   for (const dd of level.dustDevils) {
     dd.x += level.windX * 0.45 * dt;
     if (dd.x < CLIFF_X + 30) dd.x = level.pylonX - 40;
@@ -387,37 +426,260 @@ function updateThermalsAndHazards(dt) {
   }
 }
 
-function updateOpponent(dt) {
-  if (gameMode !== 'versus' || opponent.state !== 'flying' || opponent.finished) return;
+function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
+  if (racer.turnTimer > 0) racer.turnTimer = Math.max(0, racer.turnTimer - dt);
+  if (racer.thermalBoost > 0) racer.thermalBoost = Math.max(0, racer.thermalBoost - dt);
 
-  const targetDir = opponent.leg === 'out' ? 1 : -1;
-  opponent.facing = targetDir;
+  racer.activeThermal = null;
+  for (const th of level.thermals) {
+    if (!th.visible) continue;
+    if (
+      racer.x >= th.x - 4 &&
+      racer.x <= th.x + th.width + 4 &&
+      racer.y >= th.topY &&
+      racer.y <= th.bottomY
+    ) {
+      racer.activeThermal = th;
+      break;
+    }
+  }
+  if (!racer.activeThermal) racer.thermalCombo = 0;
 
-  // CPU seeks nearby visible thermal if flying low
+  racer.activeSink = null;
+  for (const sz of level.sinkZones) {
+    if (
+      racer.x >= sz.x - 2 &&
+      racer.x <= sz.x + sz.width + 2 &&
+      racer.y >= sz.topY &&
+      racer.y <= sz.bottomY
+    ) {
+      racer.activeSink = sz;
+      break;
+    }
+  }
+
+  if (racer.state === 'flying') {
+    let targetPitch = 0;
+    if (ctrlKeys.up) targetPitch = -1;
+    else if (ctrlKeys.down) targetPitch = 1;
+    racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * 6);
+
+    const airspeed = 25 + (racer.pitch > 0 ? 11 : racer.pitch < 0 ? -6 : 0);
+    const turnSlowdown = racer.turnTimer > 0 ? 0.4 : 1;
+    const targetVx = racer.facing * airspeed * turnSlowdown + level.windX;
+    racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
+
+    let targetVy = level.baseSink + (racer.pitch > 0 ? 5.5 : racer.pitch < 0 ? -2 : 0);
+    if (racer.activeThermal) {
+      const passiveLift = -3.5;
+      const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength : 0;
+      targetVy = passiveLift + turnLift;
+    } else if (racer.activeSink) {
+      targetVy += racer.activeSink.strength;
+    }
+    racer.vy += (targetVy - racer.vy) * Math.min(1, dt * 3.8);
+
+    racer.x += racer.vx * dt;
+    racer.y += racer.vy * dt;
+
+    racer.x = Math.max(16, Math.min(level.length - 16, racer.x));
+    if (racer.y < MIN_FLIGHT_Y) {
+      racer.y = MIN_FLIGHT_Y;
+      racer.vy = Math.max(0, racer.vy);
+    }
+
+    if (isPrimary && racer.leg === 'out' && racer.x > racer.maxReachX) {
+      score += Math.floor((racer.x - racer.maxReachX) * 0.5);
+      racer.maxReachX = racer.x;
+    }
+
+    for (const dd of level.dustDevils) {
+      if (Math.abs(racer.x - dd.x) < 11 && racer.y >= GROUND_Y - dd.height) {
+        racer.vy = -12;
+        racer.turnTimer = 0.35;
+        sidAudio.playTurn();
+        showBanner(`${label} HIT DUST DEVIL!`, 1.2);
+      }
+    }
+
+    let nearestBlackCloud = null;
+    let nearestDist = Infinity;
+    for (const cloud of level.clouds) {
+      if (!cloud.isStorm || cloud.darkness < 0.72) continue;
+      const dist = Math.hypot(racer.x - cloud.x, racer.y - cloud.y);
+      if (dist <= cloud.dangerRadius && dist < nearestDist) {
+        nearestDist = dist;
+        nearestBlackCloud = cloud;
+      }
+    }
+
+    if (nearestBlackCloud) {
+      racer.staticCharge += dt / level.chargeDuration;
+      if (isPrimary) {
+        staticBeepTimer -= dt;
+        if (staticBeepTimer <= 0) {
+          sidAudio.playStaticTick(Math.min(1, racer.staticCharge));
+          staticBeepTimer = Math.max(0.08, 0.28 - racer.staticCharge * 0.2);
+        }
+      }
+
+      if (racer.staticCharge >= 1) {
+        racer.staticCharge = 1;
+        racer.state = 'falling';
+        racer.vy = 14;
+        racer.vx *= 0.3;
+        lightningFlash = 0.35;
+        activeBolt = {
+          x1: nearestBlackCloud.x,
+          y1: nearestBlackCloud.y + 4,
+          x2: racer.x,
+          y2: racer.y,
+          timer: 0.42,
+        };
+        sidAudio.playLightningStrike();
+        announce(`${label} struck by lightning!`);
+      }
+    } else {
+      racer.staticCharge = Math.max(0, racer.staticCharge - dt * 0.85);
+    }
+
+    if (racer.leg === 'out' && racer.x >= level.pylonX - 10) {
+      racer.leg = 'back';
+      if (isPrimary) score += 300;
+      sidAudio.playThermalLift(4);
+      showBanner(`${label} ROUNDED PYLON!`, 2.0);
+    } else if (racer.leg === 'back' && racer.x <= level.finishX + 6) {
+      racer.finished = true;
+      racer.finishTime = elapsedTime;
+      return 'finished';
+    }
+
+    if (racer.y + 5 >= sampleTerrainHeight(racer.x)) {
+      racer.state = 'crashed';
+      return 'crashed';
+    }
+  } else if (racer.state === 'falling') {
+    racer.vy = Math.min(95, racer.vy + 110 * dt);
+    racer.x += racer.vx * dt;
+    racer.y += racer.vy * dt;
+
+    if (racer.y + 5 >= sampleTerrainHeight(racer.x)) {
+      racer.state = 'crashed';
+      return 'crashed';
+    }
+  }
+  return 'ok';
+}
+
+function updateCpuOpponent(dt) {
+  if (gameMode !== '1p_cpu' || racer2.state !== 'flying' || racer2.finished) return;
+
+  racer2.facing = racer2.leg === 'out' ? 1 : -1;
   let inThermal = false;
   for (const th of level.thermals) {
-    if (th.visible && opponent.x >= th.x - 4 && opponent.x <= th.x + th.width + 4) {
+    if (th.visible && racer2.x >= th.x - 4 && racer2.x <= th.x + th.width + 4) {
       inThermal = true;
       break;
     }
   }
 
   const cpuSpeed = 23 + levelIndex * 2;
-  const targetVx = opponent.facing * (inThermal && opponent.y > 125 ? 8 : cpuSpeed) + level.windX;
-  opponent.vx += (targetVx - opponent.vx) * Math.min(1, dt * 3);
+  const targetVx = racer2.facing * (inThermal && racer2.y > 125 ? 8 : cpuSpeed) + level.windX;
+  racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 3);
 
-  let targetVy = level.baseSink * 0.85;
-  if (inThermal) targetVy = -11;
-  opponent.vy += (targetVy - opponent.vy) * Math.min(1, dt * 3);
+  const targetVy = inThermal ? -11 : level.baseSink * 0.85;
+  racer2.vy += (targetVy - racer2.vy) * Math.min(1, dt * 3);
 
-  opponent.x += opponent.vx * dt;
-  opponent.y = Math.max(MIN_FLIGHT_Y + 4, Math.min(GROUND_Y - 10, opponent.y + opponent.vy * dt));
+  racer2.x += racer2.vx * dt;
+  racer2.y = Math.max(MIN_FLIGHT_Y + 4, Math.min(GROUND_Y - 10, racer2.y + racer2.vy * dt));
 
-  if (opponent.leg === 'out' && opponent.x >= level.pylonX - 8) {
-    opponent.leg = 'back';
-  } else if (opponent.leg === 'back' && opponent.x <= level.finishX + 6) {
-    opponent.finished = true;
-    showBanner('OPPONENT FINISHED FIRST!', 2.2);
+  if (racer2.leg === 'out' && racer2.x >= level.pylonX - 8) {
+    racer2.leg = 'back';
+  } else if (racer2.leg === 'back' && racer2.x <= level.finishX + 6) {
+    racer2.finished = true;
+    showBanner('CPU FINISHED FIRST!', 2.2);
+  }
+}
+
+function beginPlayer2Turn() {
+  turnPlayer = 2;
+  elapsedTime = 0;
+  level = buildLevel(levelIndex);
+  seedHazards();
+  thermalSpawnTimer = 2.0;
+  resetAllRacers();
+  state = 'playing';
+  announce('Player 2 turn. Press Space to launch.');
+}
+
+function handleFinishOrCrash(p1Status, p2Status) {
+  if (gameMode === '2p_sim') {
+    if (p1Status === 'finished' || p2Status === 'finished') {
+      matchWinnerText = p1Status === 'finished' ? 'PLAYER 1 WINS!' : 'PLAYER 2 WINS!';
+      sidAudio.playGoalFanfare();
+      state = 'level_clear';
+      stateTimer = 0;
+      return;
+    }
+    if (p1Status === 'crashed' && p2Status === 'crashed') {
+      sidAudio.playCrash();
+      matchWinnerText = 'BOTH CRASHED!';
+      state = 'game_over';
+      return;
+    }
+    if (p1Status === 'crashed' || p2Status === 'crashed') {
+      sidAudio.playCrash();
+      showBanner(p1Status === 'crashed' ? 'P1 CRASHED!' : 'P2 CRASHED!', 1.8);
+    }
+    return;
+  }
+
+  if (gameMode === '2p_turn') {
+    if (p1Status === 'finished' || p1Status === 'crashed') {
+      if (p1Status === 'finished') sidAudio.playGoalFanfare();
+      else sidAudio.playCrash();
+
+      if (turnPlayer === 1) {
+        p1TurnTime = p1Status === 'finished' ? elapsedTime : null;
+        state = 'turn_handoff';
+        announce(`Player 1 ${p1TurnTime != null ? `finished in ${formatTime(p1TurnTime)}` : 'crashed'}. Player 2 press Space.`);
+      } else {
+        p2TurnTime = p1Status === 'finished' ? elapsedTime : null;
+        if (p1TurnTime == null && p2TurnTime == null) matchWinnerText = 'BOTH CRASHED!';
+        else if (p2TurnTime == null) matchWinnerText = 'PLAYER 1 WINS!';
+        else if (p1TurnTime == null) matchWinnerText = 'PLAYER 2 WINS!';
+        else if (p1TurnTime < p2TurnTime) matchWinnerText = 'PLAYER 1 WINS!';
+        else if (p2TurnTime < p1TurnTime) matchWinnerText = 'PLAYER 2 WINS!';
+        else matchWinnerText = 'TIE MATCH!';
+        state = 'level_clear';
+        stateTimer = 0;
+      }
+    }
+    return;
+  }
+
+  // 1P modes (1p_cpu, 1p_time)
+  if (p1Status === 'finished') {
+    const beatCpu = gameMode === '1p_cpu' && !racer2.finished;
+    const altBonus = Math.max(0, Math.round((GROUND_Y - glider.y) * 4));
+    score += 500 + altBonus + (beatCpu ? 300 : 0);
+    saveHighScore();
+    sidAudio.playGoalFanfare();
+    state = 'level_clear';
+    stateTimer = 0;
+    announce(`Course ${level.id} complete! Elapsed Time ${formatTime(elapsedTime)}.`);
+  } else if (p1Status === 'crashed') {
+    sidAudio.playCrash();
+    lives -= 1;
+    if (lives <= 0) {
+      saveHighScore();
+      state = 'game_over';
+      stateTimer = 0;
+      announce(`Game over! Final score ${score}.`);
+    } else {
+      resetAllRacers();
+      announce(`Crashed! ${lives} ${lives === 1 ? 'glider' : 'gliders'} remaining. Press Space to launch.`);
+    }
   }
 }
 
@@ -432,195 +694,34 @@ function updatePlaying(dt) {
     if (activeBolt.timer <= 0) activeBolt = null;
   }
 
-  if (glider.turnTimer > 0) glider.turnTimer = Math.max(0, glider.turnTimer - dt);
-  if (glider.thermalBoost > 0) glider.thermalBoost = Math.max(0, glider.thermalBoost - dt);
+  if (glider.state === 'ready') return;
 
-  if (glider.state === 'ready') {
-    activeThermal = null;
-    activeSink = null;
-    return;
+  elapsedTime += dt;
+  updateCpuOpponent(dt);
+
+  const p1Status = updateHumanRacer(
+    glider,
+    p1Keys,
+    dt,
+    gameMode === '2p_turn' ? `P${turnPlayer}` : 'P1',
+    true
+  );
+
+  let p2Status = 'ok';
+  if (gameMode === '2p_sim' && (racer2.state === 'flying' || racer2.state === 'falling')) {
+    p2Status = updateHumanRacer(racer2, p2Keys, dt, 'P2', false);
   }
 
-  tetTime += dt;
-  updateOpponent(dt);
+  handleFinishOrCrash(p1Status, p2Status);
 
-  activeThermal = null;
-  for (const th of level.thermals) {
-    if (!th.visible) continue;
-    if (
-      glider.x >= th.x - 4 &&
-      glider.x <= th.x + th.width + 4 &&
-      glider.y >= th.topY &&
-      glider.y <= th.bottomY
-    ) {
-      activeThermal = th;
-      break;
-    }
+  // Camera tracking (midpoint in 2P Simultaneous if both active)
+  let focusX = glider.x;
+  if (gameMode === '2p_sim') {
+    if (glider.state === 'crashed' && racer2.state !== 'crashed') focusX = racer2.x;
+    else if (racer2.state !== 'crashed') focusX = (glider.x + racer2.x) * 0.5;
   }
-  if (!activeThermal) glider.thermalCombo = 0;
-
-  activeSink = null;
-  for (const sz of level.sinkZones) {
-    if (
-      glider.x >= sz.x - 2 &&
-      glider.x <= sz.x + sz.width + 2 &&
-      glider.y >= sz.topY &&
-      glider.y <= sz.bottomY
-    ) {
-      activeSink = sz;
-      break;
-    }
-  }
-
-  if (glider.state === 'flying') {
-    let targetPitch = 0;
-    if (keys.up) targetPitch = -1;
-    else if (keys.down) targetPitch = 1;
-    glider.pitch += (targetPitch - glider.pitch) * Math.min(1, dt * 6);
-
-    // Speed-to-fly: diving increases airspeed through sink; flaring slows down
-    const airspeed = 25 + (glider.pitch > 0 ? 11 : glider.pitch < 0 ? -6 : 0);
-    const turnSlowdown = glider.turnTimer > 0 ? 0.4 : 1;
-    const targetVx = glider.facing * airspeed * turnSlowdown + level.windX;
-    glider.vx += (targetVx - glider.vx) * Math.min(1, dt * 4.5);
-
-    let targetVy = level.baseSink + (glider.pitch > 0 ? 5.5 : glider.pitch < 0 ? -2 : 0);
-    if (activeThermal) {
-      const passiveLift = -3.5;
-      const turnLift = glider.thermalBoost > 0 ? -activeThermal.strength : 0;
-      targetVy = passiveLift + turnLift;
-    } else if (activeSink) {
-      targetVy += activeSink.strength;
-    }
-    glider.vy += (targetVy - glider.vy) * Math.min(1, dt * 3.8);
-
-    glider.x += glider.vx * dt;
-    glider.y += glider.vy * dt;
-
-    glider.x = Math.max(16, Math.min(level.length - 16, glider.x));
-    if (glider.y < MIN_FLIGHT_Y) {
-      glider.y = MIN_FLIGHT_Y;
-      glider.vy = Math.max(0, glider.vy);
-    }
-
-    if (glider.leg === 'out' && glider.x > glider.maxReachX) {
-      score += Math.floor((glider.x - glider.maxReachX) * 0.5);
-      glider.maxReachX = glider.x;
-    }
-
-    // Dust devil turbulence hazard on desert floor
-    for (const dd of level.dustDevils) {
-      if (Math.abs(glider.x - dd.x) < 11 && glider.y >= GROUND_Y - dd.height) {
-        glider.vy = -12;
-        glider.turnTimer = 0.35;
-        sidAudio.playTurn();
-        showBanner('DUST DEVIL TURBULENCE!', 1.2);
-      }
-    }
-
-    // Black cloud lightning hazard
-    let nearestBlackCloud = null;
-    let nearestDist = Infinity;
-    for (const cloud of level.clouds) {
-      if (!cloud.isStorm || cloud.darkness < 0.72) continue;
-      const dist = Math.hypot(glider.x - cloud.x, glider.y - cloud.y);
-      if (dist <= cloud.dangerRadius && dist < nearestDist) {
-        nearestDist = dist;
-        nearestBlackCloud = cloud;
-      }
-    }
-
-    if (nearestBlackCloud) {
-      glider.staticCharge += dt / level.chargeDuration;
-      staticBeepTimer -= dt;
-      if (staticBeepTimer <= 0) {
-        sidAudio.playStaticTick(Math.min(1, glider.staticCharge));
-        staticBeepTimer = Math.max(0.08, 0.28 - glider.staticCharge * 0.2);
-      }
-
-      if (glider.staticCharge >= 1) {
-        glider.staticCharge = 1;
-        glider.state = 'falling';
-        glider.vy = 14;
-        glider.vx *= 0.3;
-        lightningFlash = 0.35;
-        activeBolt = {
-          x1: nearestBlackCloud.x,
-          y1: nearestBlackCloud.y + 4,
-          x2: glider.x,
-          y2: glider.y,
-          timer: 0.42,
-        };
-        sidAudio.playLightningStrike();
-        announce('Struck by lightning! Falling!');
-      }
-    } else {
-      glider.staticCharge = Math.max(0, glider.staticCharge - dt * 0.85);
-    }
-
-    // Closed-course pylon racing logic
-    if (glider.leg === 'out' && glider.x >= level.pylonX - 10) {
-      glider.leg = 'back';
-      score += 300;
-      sidAudio.playThermalLift(4);
-      showBanner('PYLON ROUNDED! RACE BACK!', 2.2);
-      announce('Turn pylon rounded! Fly left back to finish pylon.');
-    } else if (glider.leg === 'back' && glider.x <= level.finishX + 6) {
-      completeLevel();
-      return;
-    }
-
-    const terrainY = sampleTerrainHeight(glider.x);
-    if (glider.y + 5 >= terrainY) {
-      crashGlider();
-      return;
-    }
-  } else if (glider.state === 'falling') {
-    glider.vy = Math.min(95, glider.vy + 110 * dt);
-    glider.x += glider.vx * dt;
-    glider.y += glider.vy * dt;
-
-    const terrainY = sampleTerrainHeight(glider.x);
-    if (glider.y + 5 >= terrainY) {
-      crashGlider();
-      return;
-    }
-  }
-
-  const targetCamX = Math.max(0, Math.min(level.length - SCREEN_W, glider.x - 115));
+  const targetCamX = Math.max(0, Math.min(level.length - SCREEN_W, focusX - SCREEN_W * 0.42));
   camX += (targetCamX - camX) * Math.min(1, dt * 4.5);
-}
-
-function completeLevel() {
-  const beatCpu = gameMode === 'versus' && !opponent.finished;
-  const altBonus = Math.max(0, Math.round((GROUND_Y - glider.y) * 4));
-  score += 500 + altBonus + (beatCpu ? 300 : 0);
-  saveHighScore();
-  sidAudio.playGoalFanfare();
-  state = 'level_clear';
-  stateTimer = 0;
-  announce(`Course ${level.id} complete! Score ${score}.`);
-}
-
-function crashGlider() {
-  sidAudio.playCrash();
-  lives -= 1;
-  if (lives <= 0) {
-    saveHighScore();
-    state = 'game_over';
-    stateTimer = 0;
-    announce(`Game over! Final score ${score}.`);
-  } else {
-    resetRacers();
-    announce(`Crashed! ${lives} ${lives === 1 ? 'glider' : 'gliders'} remaining. Press Space to launch.`);
-  }
-}
-
-function formatTet(secs) {
-  const total = Math.floor(secs);
-  const m = String(Math.floor(total / 60)).padStart(2, '0');
-  const s = String(total % 60).padStart(2, '0');
-  return `${m}:${s}`;
 }
 
 function drawHud() {
@@ -629,30 +730,34 @@ function drawHud() {
   ctx.fillStyle = C64.LIGHT_BLUE;
   ctx.fillRect(0, HUD_H - 1, SCREEN_W, 1);
 
-  drawPixelText(ctx, `SCR:${String(score).padStart(5, '0')}`, 4, 4, C64.WHITE, 1);
-  drawPixelText(ctx, `GLD:${lives}`, 72, 4, C64.LIGHT_GREEN, 1);
+  if (gameMode === '2p_sim') {
+    drawPixelText(ctx, `P1:${glider.leg === 'out' ? 'OUT' : 'BCK'}`, 4, 4, C64.YELLOW, 1);
+    drawPixelText(ctx, `P2:${racer2.leg === 'out' ? 'OUT' : 'BCK'}`, 56, 4, C64.LIGHT_GREEN, 1);
+  } else if (gameMode === '2p_turn') {
+    drawPixelText(ctx, `P${turnPlayer} TURN`, 4, 4, C64.YELLOW, 1);
+    drawPixelText(ctx, glider.leg === 'out' ? 'OUT' : 'BCK', 58, 4, C64.LIGHT_GREEN, 1);
+  } else {
+    drawPixelText(ctx, `SCR:${String(score).padStart(5, '0')}`, 4, 4, C64.WHITE, 1);
+    drawPixelText(ctx, `GLD:${lives}`, 68, 4, C64.LIGHT_GREEN, 1);
+  }
 
   const windArrow = level.windX >= 0 ? '>' : '<';
   const windSpd = String(Math.abs(level.windX)).padStart(2, '0');
-  drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 114, 4, C64.CYAN, 1);
-
-  const legLabel = glider.leg === 'out' ? 'OUT' : 'BCK';
-  drawPixelText(ctx, legLabel, 170, 4, C64.YELLOW, 1);
+  drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 110, 4, C64.CYAN, 1);
 
   if (glider.staticCharge > 0.05) {
     const warnColor = glider.staticCharge > 0.65 && Math.floor(elapsed * 16) % 2 === 0
       ? C64.RED
       : C64.YELLOW;
-    drawPixelText(ctx, 'CHG', 200, 4, warnColor, 1);
+    drawPixelText(ctx, 'CHG', 172, 4, warnColor, 1);
     ctx.fillStyle = C64.DARK_GREY;
-    ctx.fillRect(224, 4, 88, 7);
+    ctx.fillRect(194, 4, 118, 7);
     ctx.fillStyle = warnColor;
-    ctx.fillRect(224, 4, Math.round(88 * Math.min(1, glider.staticCharge)), 7);
+    ctx.fillRect(194, 4, Math.round(118 * Math.min(1, glider.staticCharge)), 7);
   } else {
-    drawPixelText(ctx, `TET:${formatTet(tetTime)}`, 238, 4, C64.LIGHT_GREY, 1);
+    drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 192, 4, C64.LIGHT_GREY, 1);
   }
 
-  // Closed-course progress bar (0 -> Turn Pylon -> Finish)
   const legProgress = glider.leg === 'out'
     ? Math.max(0, Math.min(1, (glider.x - CLIFF_X) / (level.pylonX - CLIFF_X))) * 0.5
     : 0.5 + Math.max(0, Math.min(1, (level.pylonX - glider.x) / (level.pylonX - level.finishX))) * 0.5;
@@ -661,23 +766,32 @@ function drawHud() {
   ctx.fillRect(6, 14, SCREEN_W - 12, 4);
   ctx.fillStyle = glider.leg === 'out' ? C64.CYAN : C64.LIGHT_GREEN;
   ctx.fillRect(6, 14, Math.round((SCREEN_W - 12) * legProgress), 4);
-  // Turn pylon marker at midpoint
   ctx.fillStyle = C64.YELLOW;
   ctx.fillRect(Math.round(SCREEN_W / 2) - 1, 13, 2, 6);
 }
 
-function drawOverlayBox(title, lines, titleColor = C64.YELLOW) {
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-  ctx.fillRect(28, 42, SCREEN_W - 56, 122);
-  ctx.fillStyle = C64.LIGHT_BLUE;
-  ctx.fillRect(28, 42, SCREEN_W - 56, 2);
-  ctx.fillRect(28, 162, SCREEN_W - 56, 2);
-  ctx.fillRect(28, 42, 2, 122);
-  ctx.fillRect(SCREEN_W - 30, 42, 2, 122);
+function drawOffscreenIndicator(racer, label, color) {
+  if (racer.state === 'crashed' || racer.finished) return;
+  const sx = racer.x - camX;
+  if (sx < 6) {
+    drawPixelText(ctx, `<${label}`, 4, Math.max(HUD_H + 6, Math.min(GROUND_Y - 12, racer.y)), color, 1);
+  } else if (sx > SCREEN_W - 6) {
+    drawPixelText(ctx, `${label}>`, SCREEN_W - 4, Math.max(HUD_H + 6, Math.min(GROUND_Y - 12, racer.y)), color, 1, 'right');
+  }
+}
 
-  drawPixelText(ctx, title, SCREEN_W / 2, 52, titleColor, 2, 'center', C64.BLACK);
+function drawOverlayBox(title, lines, titleColor = C64.YELLOW) {
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
+  ctx.fillRect(24, 36, SCREEN_W - 48, 134);
+  ctx.fillStyle = C64.LIGHT_BLUE;
+  ctx.fillRect(24, 36, SCREEN_W - 48, 2);
+  ctx.fillRect(24, 168, SCREEN_W - 48, 2);
+  ctx.fillRect(24, 36, 2, 134);
+  ctx.fillRect(SCREEN_W - 26, 36, 2, 134);
+
+  drawPixelText(ctx, title, SCREEN_W / 2, 46, titleColor, 2, 'center', C64.BLACK);
   lines.forEach((line, idx) => {
-    drawPixelText(ctx, line.text, SCREEN_W / 2, 78 + idx * 13, line.color || C64.WHITE, 1, 'center');
+    drawPixelText(ctx, line.text, SCREEN_W / 2, 70 + idx * 12, line.color || C64.WHITE, 1, 'center');
   });
 }
 
@@ -686,26 +800,26 @@ function render() {
 
   drawBackground(ctx, level, camX);
   drawSinkZones(ctx, level.sinkZones, camX, elapsed);
-  drawThermals(ctx, level.thermals, camX, elapsed, activeThermal);
+  drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
   drawTerrain(ctx, level, camX);
   drawDustDevils(ctx, level.dustDevils, camX, elapsed);
   drawClouds(ctx, level.clouds, camX, elapsed);
 
   if (state !== 'title') {
-    if (gameMode === 'versus' && !opponent.finished) {
-      drawGlider(ctx, opponent, camX, elapsed, true);
+    if ((gameMode === '1p_cpu' || gameMode === '2p_sim') && !racer2.finished && racer2.state !== 'crashed') {
+      drawGlider(ctx, racer2, camX, elapsed, true);
     }
-    drawGlider(ctx, glider, camX, elapsed, false);
+    if (glider.state !== 'crashed') {
+      drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2);
+    }
+    if (gameMode === '2p_sim') {
+      drawOffscreenIndicator(glider, 'P1', C64.YELLOW);
+      drawOffscreenIndicator(racer2, 'P2', C64.LIGHT_GREEN);
+    }
   }
 
   if (activeBolt) {
-    drawLightningBolt(
-      ctx,
-      activeBolt.x1 - camX,
-      activeBolt.y1,
-      activeBolt.x2 - camX,
-      activeBolt.y2
-    );
+    drawLightningBolt(ctx, activeBolt.x1 - camX, activeBolt.y1, activeBolt.x2 - camX, activeBolt.y2);
   }
 
   if (lightningFlash > 0) {
@@ -717,65 +831,73 @@ function render() {
 
   if (state === 'playing' && glider.state === 'ready') {
     const blink = Math.floor(elapsed * 3) % 2 === 0;
-    drawPixelText(
-      ctx,
-      'PRESS SPACE TO LAUNCH',
-      SCREEN_W / 2,
-      70,
-      blink ? C64.YELLOW : C64.WHITE,
-      1,
-      'center',
-      C64.BLACK
-    );
-    drawPixelText(
-      ctx,
-      'WAIT FOR A THERMAL WHOOSH!',
-      SCREEN_W / 2,
-      82,
-      C64.CYAN,
-      1,
-      'center',
-      C64.BLACK
-    );
+    const readyLabel = gameMode === '2p_turn' ? `PLAYER ${turnPlayer}: PRESS SPACE` : 'PRESS SPACE TO LAUNCH';
+    drawPixelText(ctx, readyLabel, SCREEN_W / 2, 70, blink ? C64.YELLOW : C64.WHITE, 1, 'center', C64.BLACK);
+    drawPixelText(ctx, 'WAIT FOR A THERMAL WHOOSH!', SCREEN_W / 2, 82, C64.CYAN, 1, 'center', C64.BLACK);
   } else if (state === 'playing' && bannerTimer > 0) {
     drawPixelText(ctx, bannerMsg, SCREEN_W / 2, 60, C64.YELLOW, 1, 'center', C64.BLACK);
   }
 
   if (state === 'title') {
-    const m1 = gameMode === 'versus' ? '> 1-ON-1 PYLON RACE <' : '  1-ON-1 PYLON RACE  ';
-    const m2 = gameMode === 'tet' ? '> SOLO T.E.T. RUN <' : '  SOLO T.E.T. RUN  ';
-    drawOverlayBox(
-      'WINDMASTER',
-      [
-        { text: m1, color: gameMode === 'versus' ? C64.LIGHT_GREEN : C64.LIGHT_GREY },
-        { text: m2, color: gameMode === 'tet' ? C64.LIGHT_GREEN : C64.LIGHT_GREY },
-        { text: 'UP/DN: MODE  SPACE: LAUNCH', color: C64.CYAN },
-        { text: 'AVOID BLACK CLOUDS + DEVILS', color: C64.LIGHT_RED },
-        { text: 'PRESS SPACE OR ENTER', color: C64.YELLOW },
-      ],
-      C64.YELLOW
-    );
+    const lines = GAME_MODES.map((m, idx) => ({
+      text: idx === selectedModeIdx ? `> ${m.label} <` : `  ${m.label}  `,
+      color: idx === selectedModeIdx ? C64.LIGHT_GREEN : C64.LIGHT_GREY,
+    }));
+    lines.push({ text: 'UP/DN OR 1-4: SELECT MODE', color: C64.CYAN });
+    lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
+    drawOverlayBox('WINDMASTER', lines, C64.YELLOW);
   } else if (state === 'paused') {
     drawOverlayBox('PAUSED', [{ text: 'PRESS SPACE TO RESUME', color: C64.CYAN }]);
-  } else if (state === 'level_clear') {
-    const resText = gameMode === 'versus'
-      ? (opponent.finished ? 'OPPONENT BEAT YOU TO FINISH' : 'YOU WON THE MATCH!')
-      : `T.E.T. TIME: ${formatTet(tetTime)}`;
+  } else if (state === 'turn_handoff') {
     drawOverlayBox(
-      'COURSE CLEAR!',
+      'PLAYER 1 DONE',
       [
-        { text: resText, color: C64.LIGHT_GREEN },
-        { text: `SCORE: ${score}`, color: C64.WHITE },
-        { text: 'PREPARING NEXT COURSE...', color: C64.CYAN },
+        { text: `P1 ELAPSED TIME: ${formatTime(p1TurnTime)}`, color: C64.WHITE },
+        { text: 'PLAYER 2 READY ON CLIFF', color: C64.LIGHT_GREEN },
+        { text: 'PRESS SPACE FOR P2 TURN', color: C64.YELLOW },
       ],
-      C64.LIGHT_GREEN
+      C64.CYAN
     );
+  } else if (state === 'level_clear') {
+    if (gameMode === '2p_sim') {
+      drawOverlayBox(
+        matchWinnerText,
+        [
+          { text: `ELAPSED TIME: ${formatTime(elapsedTime)}`, color: C64.WHITE },
+          { text: 'NEXT COURSE LOADING...', color: C64.CYAN },
+        ],
+        C64.LIGHT_GREEN
+      );
+    } else if (gameMode === '2p_turn') {
+      drawOverlayBox(
+        matchWinnerText,
+        [
+          { text: `P1 ELAPSED TIME: ${formatTime(p1TurnTime)}`, color: C64.YELLOW },
+          { text: `P2 ELAPSED TIME: ${formatTime(p2TurnTime)}`, color: C64.LIGHT_GREEN },
+          { text: 'PRESS SPACE TO PLAY AGAIN', color: C64.CYAN },
+        ],
+        C64.LIGHT_GREEN
+      );
+    } else {
+      const resText = gameMode === '1p_cpu'
+        ? (racer2.finished ? 'CPU FINISHED FIRST' : 'YOU WON THE MATCH!')
+        : `ELAPSED TIME: ${formatTime(elapsedTime)}`;
+      drawOverlayBox(
+        'COURSE CLEAR!',
+        [
+          { text: resText, color: C64.LIGHT_GREEN },
+          { text: `SCORE: ${score}`, color: C64.WHITE },
+          { text: 'PREPARING NEXT COURSE...', color: C64.CYAN },
+        ],
+        C64.LIGHT_GREEN
+      );
+    }
   } else if (state === 'game_over') {
     drawOverlayBox(
       'GAME OVER',
       [
-        { text: `FINAL SCORE: ${score}`, color: C64.WHITE },
-        { text: `HIGH SCORE: ${highScore}`, color: C64.CYAN },
+        { text: `ELAPSED TIME: ${formatTime(elapsedTime)}`, color: C64.WHITE },
+        { text: `FINAL SCORE: ${score}`, color: C64.CYAN },
         { text: 'PRESS SPACE TO FLY AGAIN', color: C64.YELLOW },
       ],
       C64.LIGHT_RED
@@ -784,7 +906,7 @@ function render() {
     drawOverlayBox(
       'CHAMPION!',
       [
-        { text: `FINAL T.E.T.: ${formatTet(tetTime)}`, color: C64.LIGHT_GREEN },
+        { text: `ELAPSED TIME: ${formatTime(elapsedTime)}`, color: C64.LIGHT_GREEN },
         { text: `FINAL SCORE: ${score}`, color: C64.WHITE },
         { text: 'PRESS SPACE TO PLAY AGAIN', color: C64.YELLOW },
       ],
@@ -805,12 +927,10 @@ function loop(now) {
   } else if (state === 'playing') {
     elapsed += dt;
     updatePlaying(dt);
-  } else if (state === 'level_clear') {
+  } else if (state === 'level_clear' && gameMode !== '2p_turn') {
     elapsed += dt;
     stateTimer += dt;
-    if (stateTimer >= 2.4) {
-      startNextLevel();
-    }
+    if (stateTimer >= 2.4) startNextLevel();
   } else {
     elapsed += dt;
   }
