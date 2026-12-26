@@ -665,13 +665,16 @@ function updateClouds(dt) {
 
 function updateThermalsAndHazards(dt) {
   thermalSpawnTimer -= dt;
-  if (thermalSpawnTimer <= 0) {
-    const dir = glider.leg === 'out' ? 1 : -1;
-    const ahead = glider.state === 'ready' ? 105 : 95 * dir;
-    let spawnX = Math.min(
-      level.pylonX - 35,
-      Math.max(CLIFF_X + 45, glider.x + ahead + (Math.random() - 0.5) * 60)
-    );
+  if (thermalSpawnTimer <= 0 && level.thermals.length < 5) {
+    // Pick a sector across the course so both player and CPU have thermals,
+    // favoring the player's general side on the first spawn
+    let spawnX;
+    if (level.thermals.length === 0 && glider.state === 'ready') {
+      spawnX = CLIFF_X + 95 + Math.random() * 45;
+    } else {
+      const span = level.pylonX - 35 - (CLIFF_X + 55);
+      spawnX = CLIFF_X + 55 + Math.random() * span;
+    }
 
     // Ensure new thermal does not overlap any sink zone
     const thWidth = 34;
@@ -697,14 +700,16 @@ function updateThermalsAndHazards(dt) {
       whooshDelay: 1.15,
       visible: false,
       reveal: 0,
-      life: 16,
+      life: 18,
     });
 
-    sidAudio.playThermalWhoosh();
-    if (gameMode === 'net_2p' && netManager.role === 'host') {
-      netManager.send({ t: 'whoosh' });
+    if (Math.abs(spawnX - glider.x) < 260) {
+      sidAudio.playThermalWhoosh();
+      if (gameMode === 'net_2p' && netManager.role === 'host') {
+        netManager.send({ t: 'whoosh' });
+      }
     }
-    thermalSpawnTimer = 8.0 + Math.random() * 4.0;
+    thermalSpawnTimer = 6.5 + Math.random() * 3.5;
   }
 
   for (let i = level.thermals.length - 1; i >= 0; i--) {
@@ -930,6 +935,8 @@ function updateCpuOpponent(dt) {
   if (racer2.thermalBoost > 0) racer2.thermalBoost = Math.max(0, racer2.thermalBoost - dt);
 
   const raceDir = racer2.leg === 'out' ? 1 : -1;
+  const targetX = racer2.leg === 'out' ? level.pylonX : level.finishX;
+  const distToTarget = Math.abs(targetX - racer2.x);
 
   // Check if CPU is inside a visible thermal
   let cpuThermal = null;
@@ -960,41 +967,85 @@ function updateCpuOpponent(dt) {
     }
   }
 
-  // CPU seeks and S-turns inside thermals when below ~118px or approaching a mountain
-  let mountainAhead = false;
-  if (level.mountains) {
-    for (const m of level.mountains) {
-      if (Math.abs(m.x - racer2.x) < m.halfW + 90 && racer2.y > m.peakY - 14) {
-        mountainAhead = true;
+  // Check black storm cloud threat overhead
+  let underBlackCloud = null;
+  if (racer2.y <= CLIFF_Y) {
+    for (const cloud of level.clouds) {
+      if (!cloud.isStorm || cloud.darkness < 0.72) continue;
+      if (Math.abs(racer2.x - cloud.x) <= cloud.width * 0.65) {
+        underBlackCloud = cloud;
         break;
       }
     }
   }
-  const needsAltitude = racer2.y > 118 || mountainAhead;
-  let desiredFacing = raceDir;
-  if (cpuThermal && needsAltitude) {
-    const center = cpuThermal.x + cpuThermal.width * 0.5;
-    if (racer2.x > center + 8 && racer2.facing !== -1) {
-      desiredFacing = -1;
-    } else if (racer2.x < center - 8 && racer2.facing !== 1) {
-      desiredFacing = 1;
-    } else {
-      desiredFacing = racer2.facing;
-    }
-  } else if (needsAltitude) {
-    // Seek nearest visible thermal ahead or nearby
-    let bestTh = null;
-    let bestDist = 75;
-    for (const th of level.thermals) {
-      if (!th.visible) continue;
-      const dist = Math.abs(th.x + th.width * 0.5 - racer2.x);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestTh = th;
+
+  // Check if CPU can make final glide to target without hitting any mountain
+  const groundSpeedEst = Math.max(10, 26 + raceDir * level.windX);
+  const glideSinkNeeded = (distToTarget / groundSpeedEst) * level.baseSink + 14;
+  let mountainBlocks = false;
+  if (level.mountains) {
+    for (const m of level.mountains) {
+      const between = raceDir > 0 ? (m.x > racer2.x - m.halfW && m.x < targetX) : (m.x < racer2.x + m.halfW && m.x > targetX);
+      if (between && racer2.y > m.peakY - 16) {
+        mountainBlocks = true;
+        break;
       }
     }
-    if (bestTh) {
-      desiredFacing = bestTh.x + bestTh.width * 0.5 >= racer2.x ? 1 : -1;
+  }
+  const canFinalGlide = !mountainBlocks && GROUND_Y - racer2.y >= glideSinkNeeded;
+
+  // Check dust devil ahead
+  let dustDevilLow = false;
+  for (const dd of level.dustDevils) {
+    if (Math.abs(dd.x - racer2.x) < 55 && racer2.y > GROUND_Y - dd.height - 14) {
+      dustDevilLow = true;
+      break;
+    }
+  }
+
+  // Energy-management decision: dodge storm -> final glide -> climb in thermal -> cruise
+  let desiredFacing = raceDir;
+  let desiredPitch = 0;
+
+  if (underBlackCloud) {
+    // Escape storm cloud: dive below halfway and sprint clear
+    desiredFacing = racer2.x >= underBlackCloud.x ? 1 : -1;
+    desiredPitch = 1;
+  } else if (canFinalGlide) {
+    // Final glide straight to pylon/finish; dive if plenty of spare altitude
+    desiredFacing = raceDir;
+    const spareAlt = GROUND_Y - racer2.y - glideSinkNeeded;
+    desiredPitch = spareAlt > 28 || cpuSink ? 1 : 0;
+  } else {
+    const wantsClimb = mountainBlocks || dustDevilLow || racer2.y > 96;
+    if (cpuThermal && (wantsClimb || racer2.y > 68)) {
+      // S-turn smoothly inside the thermal column
+      const center = cpuThermal.x + cpuThermal.width * 0.5;
+      if (racer2.x > center + 9) desiredFacing = -1;
+      else if (racer2.x < center - 9) desiredFacing = 1;
+      else desiredFacing = racer2.facing;
+      desiredPitch = -1; // Flare to stay in lift
+    } else if (wantsClimb) {
+      // Seek nearest visible thermal that isn't under a black cloud
+      let bestTh = null;
+      let bestScore = Infinity;
+      for (const th of level.thermals) {
+        if (!th.visible) continue;
+        const thCenter = th.x + th.width * 0.5;
+        const dist = Math.abs(thCenter - racer2.x);
+        if (dist > 180) continue;
+        const towardGoalPenalty = (thCenter - racer2.x) * raceDir < -40 ? 45 : 0;
+        if (dist + towardGoalPenalty < bestScore) {
+          bestScore = dist + towardGoalPenalty;
+          bestTh = th;
+        }
+      }
+      if (bestTh) {
+        desiredFacing = bestTh.x + bestTh.width * 0.5 >= racer2.x ? 1 : -1;
+      }
+    }
+    if (cpuSink && !cpuThermal) {
+      desiredPitch = 1; // Speed-to-fly: dive through sink
     }
   }
 
@@ -1007,20 +1058,46 @@ function updateCpuOpponent(dt) {
     }
   }
 
-  // Speed-to-fly: CPU dives slightly faster through sink zones
-  const airspeed = 24 + levelIndex * 1.5 + (cpuSink ? 9 : 0);
+  racer2.pitch += (desiredPitch - racer2.pitch) * Math.min(1, dt * 6);
+  const airspeed = 25 + (racer2.pitch > 0 ? 11 : racer2.pitch < 0 ? -6 : 0);
   const turnSlowdown = racer2.turnTimer > 0 ? 0.4 : 1;
   const targetVx = racer2.facing * airspeed * turnSlowdown + level.windX;
-  racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 4);
+  racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 4.5);
 
-  let targetVy = level.baseSink + (cpuSink ? cpuSink.strength + 3 : 0);
+  let targetVy = level.baseSink + (racer2.pitch > 0 ? 4.0 : racer2.pitch < 0 ? -1.5 : 0);
   if (cpuThermal) {
     targetVy = -2.0 + (racer2.thermalBoost > 0 ? -cpuThermal.strength : 0);
+  } else if (cpuSink) {
+    targetVy += cpuSink.strength;
   }
   racer2.vy += (targetVy - racer2.vy) * Math.min(1, dt * 3.8);
 
-  racer2.x += racer2.vx * dt;
-  racer2.y = Math.max(MIN_FLIGHT_Y + 4, racer2.y + racer2.vy * dt);
+  racer2.x = Math.max(16, Math.min(level.length - 16, racer2.x + racer2.vx * dt));
+  racer2.y = Math.max(MIN_FLIGHT_Y, racer2.y + racer2.vy * dt);
+
+  // CPU lightning hazard
+  if (underBlackCloud) {
+    racer2.staticCharge += dt / level.chargeDuration;
+    if (racer2.staticCharge >= 1) {
+      racer2.staticCharge = 1;
+      racer2.state = 'falling';
+      racer2.vy = 14;
+      racer2.vx *= 0.3;
+      lightningFlash = 0.35;
+      activeBolt = {
+        x1: underBlackCloud.x,
+        y1: underBlackCloud.y + 4,
+        x2: racer2.x,
+        y2: racer2.y,
+        timer: 0.42,
+      };
+      sidAudio.playLightningStrike();
+      showBanner('CPU STRUCK BY LIGHTNING!', 1.8);
+      return;
+    }
+  } else {
+    racer2.staticCharge = Math.max(0, racer2.staticCharge - dt * 0.85);
+  }
 
   // CPU crashes if it hits a dust devil
   for (const dd of level.dustDevils) {
