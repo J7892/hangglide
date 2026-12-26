@@ -178,6 +178,8 @@ function resetRacer(racer, offsetX) {
 function resetAllRacers() {
   resetRacer(glider, -2);
   resetRacer(racer2, -8);
+  p1Keys.left = p1Keys.right = p1Keys.up = p1Keys.down = false;
+  p2Keys.left = p2Keys.right = p2Keys.up = p2Keys.down = false;
   camX = 0;
   activeBolt = null;
   lightningFlash = 0;
@@ -424,7 +426,13 @@ canvas.addEventListener('click', () => {
   canvas.focus();
 });
 
+let lastActionTriggerMs = 0;
+
 function handleActionTrigger() {
+  const now = performance.now();
+  if (now - lastActionTriggerMs < 220) return;
+  lastActionTriggerMs = now;
+
   sidAudio.ensureContext();
   if (
     state === 'title' ||
@@ -433,6 +441,8 @@ function handleActionTrigger() {
     (state === 'level_clear' && gameMode === '2p_turn')
   ) {
     startNewGame();
+  } else if (state === 'paused') {
+    togglePause();
   } else if (state === 'flight_summary') {
     continueAfterSummary();
   } else if (state === 'turn_handoff') {
@@ -516,6 +526,10 @@ bindTouchHold(
 
 if (touchAction) {
   touchAction.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    handleActionTrigger();
+  });
+  touchAction.addEventListener('click', (e) => {
     e.preventDefault();
     handleActionTrigger();
   });
@@ -1332,8 +1346,9 @@ function render() {
 
   if (state === 'playing' && glider.state === 'ready') {
     const blink = Math.floor(elapsed * 3) % 2 === 0;
-    let readyLabel = 'PRESS SPACE TO LAUNCH';
-    if (gameMode === '2p_turn') readyLabel = `PLAYER ${turnPlayer}: PRESS SPACE`;
+    const actionWord = isMobileDevice() ? 'GO' : 'SPACE';
+    let readyLabel = `PRESS ${actionWord} TO LAUNCH`;
+    if (gameMode === '2p_turn') readyLabel = `PLAYER ${turnPlayer}: PRESS ${actionWord}`;
     else if (gameMode === 'net_2p' && netManager.role === 'guest') {
       readyLabel = 'WAITING FOR HOST TO LAUNCH';
     }
@@ -1372,10 +1387,11 @@ function render() {
   } else if (state === 'flight_summary') {
     const legDesc = glider.leg === 'out' ? 'OUTBOUND TO PYLON' : 'RETURN TO FINISH';
     const distMeters = Math.max(0, Math.round(glider.maxReachX - CLIFF_X));
+    const actionWord = isMobileDevice() ? 'GO' : 'SPACE';
     const nextPrompt =
       lives <= 0 || gameMode === '2p_sim'
-        ? 'PRESS SPACE TO PLAY AGAIN'
-        : `PRESS SPACE (${lives} ${lives === 1 ? 'GLIDER' : 'GLIDERS'} LEFT)`;
+        ? `PRESS ${actionWord} TO PLAY AGAIN`
+        : `PRESS ${actionWord} (${lives} ${lives === 1 ? 'GLIDER' : 'GLIDERS'} LEFT)`;
     drawOverlayBox(
       summaryTitle,
       [
