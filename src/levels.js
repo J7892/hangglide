@@ -20,7 +20,7 @@ export const LEVELS = [
     farColor: C64.BROWN,
     baseSink: 7.2,
     windX: 6,
-    stormCount: 6,
+    stormCount: 2,
     chargeDuration: 1.8,
   },
   {
@@ -33,7 +33,7 @@ export const LEVELS = [
     farColor: C64.ORANGE,
     baseSink: 8.0,
     windX: -5,
-    stormCount: 8,
+    stormCount: 3,
     chargeDuration: 1.5,
   },
   {
@@ -46,7 +46,7 @@ export const LEVELS = [
     farColor: C64.BROWN,
     baseSink: 8.8,
     windX: 9,
-    stormCount: 10,
+    stormCount: 4,
     chargeDuration: 1.3,
   },
 ];
@@ -67,14 +67,17 @@ export function buildLevel(levelIndex) {
   const goalWidth = 80;
   const finishX = CLIFF_X + 36;
 
-  // Clouds are all at the same height at the top (CLOUD_Y)
+  // Clouds are all at the same height at the top (CLOUD_Y); only a few become storm clouds
   const clouds = [];
-  const totalClouds = def.stormCount + 6;
+  const totalClouds = 12 + levelIndex * 2;
   const spacing = (goalX - 110) / totalClouds;
+  const stormStep = Math.max(2, Math.floor(totalClouds / def.stormCount));
+  let stormAssigned = 0;
 
   for (let i = 0; i < totalClouds; i++) {
     const cx = 110 + i * spacing + (rng() - 0.5) * spacing * 0.45;
-    const isStorm = i % Math.max(2, Math.floor(totalClouds / def.stormCount)) === 0 || i < def.stormCount;
+    const isStorm = stormAssigned < def.stormCount && i > 0 && i % stormStep === 0;
+    if (isStorm) stormAssigned += 1;
     clouds.push({
       x: Math.round(cx),
       y: CLOUD_Y,

@@ -776,14 +776,17 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       return 'ok';
     }
 
+    // Lightning can reach a glider anywhere from the top of the screen down to halfway (CLIFF_Y)
     let nearestBlackCloud = null;
     let nearestDist = Infinity;
-    for (const cloud of level.clouds) {
-      if (!cloud.isStorm || cloud.darkness < 0.72) continue;
-      const dist = Math.hypot(racer.x - cloud.x, racer.y - cloud.y);
-      if (dist <= cloud.dangerRadius && dist < nearestDist) {
-        nearestDist = dist;
-        nearestBlackCloud = cloud;
+    if (racer.y <= CLIFF_Y) {
+      for (const cloud of level.clouds) {
+        if (!cloud.isStorm || cloud.darkness < 0.72) continue;
+        const dx = Math.abs(racer.x - cloud.x);
+        if (dx <= cloud.width * 0.65 && dx < nearestDist) {
+          nearestDist = dx;
+          nearestBlackCloud = cloud;
+        }
       }
     }
 
@@ -1119,18 +1122,7 @@ function drawHud() {
   const windSpd = String(Math.abs(level.windX)).padStart(2, '0');
   drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 110, 4, C64.CYAN, 1);
 
-  if (glider.staticCharge > 0.05) {
-    const warnColor = glider.staticCharge > 0.65 && Math.floor(elapsed * 16) % 2 === 0
-      ? C64.RED
-      : C64.YELLOW;
-    drawPixelText(ctx, 'CHG', 172, 4, warnColor, 1);
-    ctx.fillStyle = C64.DARK_GREY;
-    ctx.fillRect(194, 4, 118, 7);
-    ctx.fillStyle = warnColor;
-    ctx.fillRect(194, 4, Math.round(118 * Math.min(1, glider.staticCharge)), 7);
-  } else {
-    drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 192, 4, C64.LIGHT_GREY, 1);
-  }
+  drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 192, 4, C64.LIGHT_GREY, 1);
 
   const legProgress = glider.leg === 'out'
     ? Math.max(0, Math.min(1, (glider.x - CLIFF_X) / (level.pylonX - CLIFF_X))) * 0.5
