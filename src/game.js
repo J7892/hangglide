@@ -1241,8 +1241,7 @@ function render() {
     else if (gameMode === 'net_2p' && netManager.role === 'guest') {
       readyLabel = 'WAITING FOR HOST TO LAUNCH';
     }
-    drawPixelText(ctx, readyLabel, SCREEN_W / 2, 70, blink ? C64.YELLOW : C64.WHITE, 1, 'center', C64.BLACK);
-    drawPixelText(ctx, 'WAIT FOR A THERMAL WHOOSH!', SCREEN_W / 2, 82, C64.CYAN, 1, 'center', C64.BLACK);
+    drawPixelText(ctx, readyLabel, SCREEN_W / 2, 74, blink ? C64.YELLOW : C64.WHITE, 1, 'center', C64.BLACK);
   } else if (state === 'playing' && bannerTimer > 0) {
     drawPixelText(ctx, bannerMsg, SCREEN_W / 2, 60, C64.YELLOW, 1, 'center', C64.BLACK);
   }
