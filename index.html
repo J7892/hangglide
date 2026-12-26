@@ -56,6 +56,25 @@
       <div id="sr-status" class="visually-hidden" aria-live="polite"></div>
     </main>
 
+    <dialog id="net-dialog" class="net-dialog" aria-labelledby="net-dialog-title">
+      <div class="net-dialog-inner">
+        <h2 id="net-dialog-title">NETWORK 2P RACE (WI-FI / P2P)</h2>
+        <p class="net-hint">Connect two devices on the same Wi-Fi or internet using a 4-character room code.</p>
+        <div class="net-actions">
+          <button id="btn-net-host" type="button">HOST GAME (GET CODE)</button>
+          <div class="net-join-row">
+            <label for="net-code-input" class="visually-hidden">4-character room code</label>
+            <input id="net-code-input" type="text" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+            <button id="btn-net-join" type="button">JOIN</button>
+          </div>
+        </div>
+        <p id="net-status" class="net-status" role="status" aria-live="polite">READY</p>
+        <div class="net-footer">
+          <button id="btn-net-cancel" type="button">CANCEL</button>
+        </div>
+      </div>
+    </dialog>
+
     <footer class="bezel-footer">
       <ul class="controls-legend">
         <li><kbd>SPACE</kbd> Launch / Pause</li>
@@ -66,6 +85,7 @@
     </footer>
   </div>
 
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="module" src="src/game.js"></script>
 </body>
 </html>
