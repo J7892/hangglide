@@ -316,7 +316,7 @@ function turnRacer(racer, newFacing, isP1 = true) {
   if (racer.activeThermal) {
     racer.thermalBoost = 1.4;
     racer.thermalCombo = Math.min(6, racer.thermalCombo + 1);
-    racer.vy = Math.min(racer.vy, -12);
+    racer.vy = Math.min(racer.vy, -8.5);
     if (isP1) score += 20 * racer.thermalCombo;
     sidAudio.playThermalLift(racer.thermalCombo);
   }
@@ -657,7 +657,7 @@ function updateThermalsAndHazards(dt) {
       width: 34,
       bottomY: GROUND_Y - 2,
       topY: MIN_FLIGHT_Y,
-      strength: 15,
+      strength: 11,
       phase: Math.random() * Math.PI * 2,
       whooshDelay: 1.15,
       visible: false,
@@ -735,9 +735,9 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
     const targetVx = racer.facing * airspeed * turnSlowdown + level.windX;
     racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
 
-    let targetVy = level.baseSink + (racer.pitch > 0 ? 5.5 : racer.pitch < 0 ? -2 : 0);
+    let targetVy = level.baseSink + (racer.pitch > 0 ? 4.0 : racer.pitch < 0 ? -1.5 : 0);
     if (racer.activeThermal) {
-      const passiveLift = -3.5;
+      const passiveLift = -2.0;
       const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength : 0;
       targetVy = passiveLift + turnLift;
     } else if (racer.activeSink) {
