@@ -65,6 +65,7 @@ export function buildLevel(levelIndex) {
 
   const goalX = def.length - 120;
   const goalWidth = 80;
+  const finishX = CLIFF_X + 36;
 
   // Clouds are all at the same height at the top (CLOUD_Y)
   const clouds = [];
@@ -92,9 +93,13 @@ export function buildLevel(levelIndex) {
     ...def,
     clouds,
     thermals: [], // Spawned dynamically with pre-spawn whoosh
+    dustDevils: [], // Swirling desert floor hazards
+    sinkZones: [], // Downward sink columns
+    finishX,
     goalX,
     goalWidth,
     goalY: GROUND_Y,
+    pylonX: goalX + 20,
   };
 }
 

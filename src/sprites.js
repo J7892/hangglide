@@ -66,23 +66,63 @@ export function drawTerrain(ctx, level, camX) {
     ctx.fillRect(cliffLeft, CLIFF_Y, Math.max(0, cliffRightScreen - cliffLeft), 2);
   }
 
-  // Goal Landing Pad + Windsock
-  const gx = Math.round(level.goalX - camX);
-  if (gx < SCREEN_W + 20 && gx + level.goalWidth > -20) {
-    const gy = level.goalY;
-    for (let cx = 0; cx < level.goalWidth; cx += 6) {
-      ctx.fillStyle = (cx / 6) % 2 === 0 ? C64.WHITE : C64.YELLOW;
-      ctx.fillRect(gx + cx, gy - 2, 6, 4);
-    }
-    const poleX = gx + level.goalWidth - 8;
+  // Finish Pylon (near home base) & Turn Pylon (far end)
+  const fx = Math.round(level.finishX - camX);
+  if (fx > -20 && fx < SCREEN_W + 20) {
     ctx.fillStyle = C64.WHITE;
-    ctx.fillRect(poleX, gy - 24, 2, 22);
-    // Windsock points in wind direction
+    ctx.fillRect(fx - 1, GROUND_Y - 38, 2, 38);
+    ctx.fillStyle = C64.LIGHT_GREEN;
+    ctx.fillRect(fx + 1, GROUND_Y - 38, 7, 5);
+    ctx.fillStyle = C64.BLACK;
+    ctx.fillRect(fx + 3, GROUND_Y - 36, 3, 2);
+  }
+
+  // Turn Pylon at far end
+  const px = Math.round(level.pylonX - camX);
+  if (px < SCREEN_W + 20 && px > -20) {
+    const gy = level.goalY;
+    for (let y = gy - 44; y < gy; y += 6) {
+      ctx.fillStyle = ((y / 6) | 0) % 2 === 0 ? C64.WHITE : C64.YELLOW;
+      ctx.fillRect(px - 2, y, 4, 6);
+    }
     const wDir = level.windX >= 0 ? 1 : -1;
     ctx.fillStyle = C64.YELLOW;
-    ctx.fillRect(wDir > 0 ? poleX + 2 : poleX - 8, gy - 24, 8, 5);
+    ctx.fillRect(wDir > 0 ? px + 2 : px - 10, gy - 44, 10, 5);
     ctx.fillStyle = C64.RED;
-    ctx.fillRect(wDir > 0 ? poleX + 5 : poleX - 5, gy - 24, 3, 5);
+    ctx.fillRect(wDir > 0 ? px + 6 : px - 6, gy - 44, 4, 5);
+  }
+}
+
+export function drawSinkZones(ctx, sinkZones, camX, time) {
+  for (const sz of sinkZones) {
+    const sx = Math.round(sz.x - camX);
+    if (sx + sz.width < -10 || sx > SCREEN_W + 10) continue;
+
+    ctx.fillStyle = C64.PURPLE;
+    for (let strand = 0; strand < 2; strand++) {
+      const baseX = sx + 8 + strand * (sz.width - 16);
+      for (let y = sz.topY; y < sz.bottomY; y += 6) {
+        // Downward-moving squiggles for sink
+        const wave = Math.round(Math.sin((y * 0.16) - time * 5.0 + sz.phase + strand * 2) * 2);
+        ctx.fillRect(baseX + wave, y, 2, 3);
+      }
+    }
+  }
+}
+
+export function drawDustDevils(ctx, dustDevils, camX, time) {
+  for (const dd of dustDevils) {
+    const dx = Math.round(dd.x - camX);
+    if (dx < -16 || dx > SCREEN_W + 16) continue;
+
+    const h = dd.height;
+    for (let row = 0; row < h; row += 3) {
+      const t = row / h;
+      const halfW = Math.max(2, Math.round(2 + t * 8));
+      const wobble = Math.round(Math.sin(time * 14 + row * 0.35 + dd.phase) * 2);
+      ctx.fillStyle = row % 6 === 0 ? C64.YELLOW : C64.ORANGE;
+      ctx.fillRect(dx - halfW + wobble, GROUND_Y - row - 2, halfW * 2, 2);
+    }
   }
 }
 
@@ -180,7 +220,7 @@ export function drawLightningBolt(ctx, x1, y1, x2, y2) {
   }
 }
 
-export function drawGlider(ctx, glider, camX, time) {
+export function drawGlider(ctx, glider, camX, time, isOpponent = false) {
   const gx = Math.round(glider.x - camX);
   const gy = Math.round(glider.y);
 
@@ -207,20 +247,22 @@ export function drawGlider(ctx, glider, camX, time) {
 
   const dir = glider.facing >= 0 ? 1 : -1;
   const banking = glider.turnTimer > 0;
+  const wingTop = isOpponent ? C64.LIGHT_GREEN : C64.YELLOW;
+  const wingMain = isOpponent ? C64.PURPLE : C64.RED;
 
   if (banking) {
-    ctx.fillStyle = C64.RED;
+    ctx.fillStyle = wingMain;
     ctx.fillRect(-5, -4, 10, 2);
-    ctx.fillStyle = C64.YELLOW;
+    ctx.fillStyle = wingTop;
     ctx.fillRect(-3, -2, 6, 2);
     ctx.fillStyle = C64.WHITE;
     ctx.fillRect(-1, 1, 2, 3);
     ctx.fillStyle = C64.CYAN;
     ctx.fillRect(-2, 4, 4, 2);
   } else {
-    ctx.fillStyle = C64.YELLOW;
+    ctx.fillStyle = wingTop;
     ctx.fillRect(-9 * dir, -4, 14 * dir, 2);
-    ctx.fillStyle = C64.RED;
+    ctx.fillStyle = wingMain;
     ctx.fillRect(-7 * dir, -2, 15 * dir, 2);
     ctx.fillStyle = C64.WHITE;
     ctx.fillRect(8 * dir, -2, 2 * dir, 2);
