@@ -863,7 +863,25 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 }
 
 function updateCpuOpponent(dt) {
-  if (gameMode !== '1p_cpu' || racer2.state !== 'flying' || racer2.finished) return;
+  if (gameMode !== '1p_cpu' || racer2.finished || racer2.state === 'crashed') return;
+
+  if (racer2.state === 'falling') {
+    racer2.vy = Math.min(95, racer2.vy + 110 * dt);
+    racer2.x += racer2.vx * dt;
+    racer2.y += racer2.vy * dt;
+    const terrainY = sampleTerrainHeight(racer2.x);
+    if (racer2.y + 5 >= terrainY) {
+      racer2.y = terrainY - 2;
+      racer2.vx = 0;
+      racer2.vy = 0;
+      racer2.state = 'crashed';
+      sidAudio.playCrash();
+      showBanner('CPU CRASHED!', 1.8);
+    }
+    return;
+  }
+
+  if (racer2.state !== 'flying') return;
 
   racer2.facing = racer2.leg === 'out' ? 1 : -1;
   let inThermal = false;
@@ -883,6 +901,18 @@ function updateCpuOpponent(dt) {
 
   racer2.x += racer2.vx * dt;
   racer2.y = Math.max(MIN_FLIGHT_Y + 4, Math.min(GROUND_Y - 10, racer2.y + racer2.vy * dt));
+
+  // CPU crashes if it hits a dust devil
+  for (const dd of level.dustDevils) {
+    if (Math.abs(racer2.x - dd.x) < 11 && racer2.y >= GROUND_Y - dd.height) {
+      racer2.state = 'falling';
+      racer2.vy = -24;
+      racer2.vx = (racer2.x >= dd.x ? 1 : -1) * 16;
+      sidAudio.playTurn();
+      showBanner('CPU CAUGHT IN DUST DEVIL!', 1.8);
+      return;
+    }
+  }
 
   if (racer2.leg === 'out' && racer2.x >= level.pylonX - 8) {
     racer2.leg = 'back';
