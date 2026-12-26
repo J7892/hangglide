@@ -146,35 +146,71 @@ function formatTime(secs) {
 }
 
 function seedHazards() {
+  const usableMin = CLIFF_X + 75;
+  const usableMax = level.pylonX - 65;
+  const usableSpan = usableMax - usableMin;
+
+  // Random sink zones (downward air columns)
   level.sinkZones = [];
   const sinkCount = 2 + levelIndex;
   for (let i = 0; i < sinkCount; i++) {
-    const sx = 240 + ((i + 0.5) / sinkCount) * (level.pylonX - 300);
+    const segStart = usableMin + (i / sinkCount) * usableSpan;
+    const sx = segStart + Math.random() * (usableSpan / sinkCount) * 0.75;
     level.sinkZones.push({
       x: Math.round(sx),
       width: 28,
       topY: MIN_FLIGHT_Y + 6,
       bottomY: GROUND_Y - 8,
       strength: 8.5,
-      phase: i * 1.9,
+      phase: Math.random() * Math.PI * 2,
     });
   }
 
+  // Random swirling desert dust devils (avoiding mountains)
   level.dustDevils = [];
   const devilCount = 2 + levelIndex;
   for (let i = 0; i < devilCount; i++) {
-    let dx = 180 + ((i + 0.4) / devilCount) * (level.pylonX - 220);
+    const segStart = usableMin + (i / devilCount) * usableSpan;
+    let dx = segStart + Math.random() * (usableSpan / devilCount) * 0.8;
     if (level.mountains) {
       for (const m of level.mountains) {
-        if (Math.abs(dx - m.x) < m.halfW + 12) {
-          dx = m.x + m.halfW + 20;
+        if (Math.abs(dx - m.x) < m.halfW + 14) {
+          dx = m.x + m.halfW + 22;
         }
       }
     }
     level.dustDevils.push({
-      x: Math.round(dx),
+      x: Math.round(Math.min(usableMax, dx)),
       height: 36,
-      phase: i * 2.3,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  // Seed initial random thermals along the course (avoiding sink zones)
+  level.thermals = [];
+  const initialThermals = 5 + levelIndex;
+  const thWidth = 34;
+  for (let i = 0; i < initialThermals; i++) {
+    const segStart = usableMin + (i / initialThermals) * usableSpan;
+    let tx = segStart + Math.random() * (usableSpan / initialThermals) * 0.75;
+    for (const sz of level.sinkZones) {
+      if (tx + thWidth > sz.x - 8 && tx < sz.x + sz.width + 8) {
+        const leftOpt = sz.x - thWidth - 10;
+        const rightOpt = sz.x + sz.width + 10;
+        tx = leftOpt >= usableMin ? leftOpt : rightOpt;
+      }
+    }
+    level.thermals.push({
+      x: Math.round(tx),
+      width: thWidth,
+      bottomY: Math.round(sampleTerrainHeight(tx, level.mountains)) - 2,
+      topY: MIN_FLIGHT_Y,
+      strength: 11,
+      phase: Math.random() * Math.PI * 2,
+      whooshDelay: 0,
+      visible: true,
+      reveal: 1,
+      life: 20 + Math.random() * 10,
     });
   }
 }
@@ -231,7 +267,17 @@ function startNewGame() {
   btnPause.setAttribute('aria-pressed', 'false');
   btnPause.textContent = 'PAUSE';
   if (gameMode === 'net_2p' && netManager.role === 'host') {
-    netManager.send({ t: 'init', lvl: levelIndex, wind: level.windX, windSeed: level.windSeed });
+    netManager.send({
+      t: 'init',
+      lvl: levelIndex,
+      wind: level.windX,
+      windSeed: level.windSeed,
+      clouds: level.clouds,
+      mountains: level.mountains,
+      sinkZones: level.sinkZones,
+      dustDevils: level.dustDevils,
+      thermals: level.thermals,
+    });
   }
   announce(`Started ${modeObj.label}. Press Space to launch.`);
   canvas.focus();
@@ -587,7 +633,12 @@ netManager.onMessage = (msg) => {
     level = buildLevel(levelIndex);
     if (typeof msg.wind === 'number') level.windX = msg.wind;
     if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
-    seedHazards();
+    if (Array.isArray(msg.clouds)) level.clouds = msg.clouds;
+    if (Array.isArray(msg.mountains)) level.mountains = msg.mountains;
+    if (Array.isArray(msg.sinkZones)) level.sinkZones = msg.sinkZones;
+    if (Array.isArray(msg.dustDevils)) level.dustDevils = msg.dustDevils;
+    if (Array.isArray(msg.thermals)) level.thermals = msg.thermals;
+    else seedHazards();
     resetAllRacers();
     state = 'playing';
   } else if (msg.t === 'launch') {
@@ -683,16 +734,16 @@ function updateClouds(dt) {
 
 function updateThermalsAndHazards(dt) {
   thermalSpawnTimer -= dt;
-  if (thermalSpawnTimer <= 0 && level.thermals.length < 5) {
-    // Pick a sector across the course so both player and CPU have thermals,
-    // favoring the player's general side on the first spawn
-    let spawnX;
-    if (level.thermals.length === 0 && glider.state === 'ready') {
-      spawnX = CLIFF_X + 95 + Math.random() * 45;
-    } else {
-      const span = level.pylonX - 35 - (CLIFF_X + 55);
-      spawnX = CLIFF_X + 55 + Math.random() * span;
-    }
+  if (thermalSpawnTimer <= 0 && level.thermals.length < 9) {
+    // Spawn either ahead of the player if there is a gap, or randomly across the course
+    const dir = glider.leg === 'out' ? 1 : -1;
+    const aheadX = Math.min(
+      level.pylonX - 40,
+      Math.max(CLIFF_X + 60, glider.x + dir * (110 + Math.random() * 90))
+    );
+    const hasNearbyAhead = level.thermals.some((th) => Math.abs(th.x - aheadX) < 165);
+    const span = level.pylonX - 40 - (CLIFF_X + 55);
+    let spawnX = hasNearbyAhead ? CLIFF_X + 55 + Math.random() * span : aheadX;
 
     // Ensure new thermal does not overlap any sink zone
     const thWidth = 34;
@@ -718,7 +769,7 @@ function updateThermalsAndHazards(dt) {
       whooshDelay: 1.15,
       visible: false,
       reveal: 0,
-      life: 18,
+      life: 24,
     });
 
     if (Math.abs(spawnX - glider.x) < 260) {
@@ -727,7 +778,7 @@ function updateThermalsAndHazards(dt) {
         netManager.send({ t: 'whoosh' });
       }
     }
-    thermalSpawnTimer = 6.5 + Math.random() * 3.5;
+    thermalSpawnTimer = 3.5 + Math.random() * 2.5;
   }
 
   for (let i = level.thermals.length - 1; i >= 0; i--) {
@@ -1148,13 +1199,36 @@ function updateCpuOpponent(dt) {
 function beginPlayer2Turn() {
   turnPlayer = 2;
   elapsedTime = 0;
-  const matchWind = level.windX;
-  const matchWindSeed = level.windSeed;
+  const saved = {
+    windX: level.windX,
+    windSeed: level.windSeed,
+    clouds: level.clouds.map((c) => ({ ...c, darkness: c.isStorm ? 0.1 : 0 })),
+    mountains: level.mountains,
+    sinkZones: level.sinkZones,
+    dustDevils: level.dustDevils.map((d) => ({ ...d })),
+  };
   level = buildLevel(levelIndex);
-  level.windX = matchWind;
-  level.windSeed = matchWindSeed;
-  seedHazards();
-  thermalSpawnTimer = 2.0;
+  Object.assign(level, saved);
+  // Fresh thermals for P2
+  level.thermals = [];
+  const usableMin = CLIFF_X + 75;
+  const usableSpan = level.pylonX - 65 - usableMin;
+  for (let i = 0; i < 5 + levelIndex; i++) {
+    const tx = usableMin + (i / (5 + levelIndex)) * usableSpan + Math.random() * 60;
+    level.thermals.push({
+      x: Math.round(tx),
+      width: 34,
+      bottomY: Math.round(sampleTerrainHeight(tx, level.mountains)) - 2,
+      topY: MIN_FLIGHT_Y,
+      strength: 11,
+      phase: Math.random() * Math.PI * 2,
+      whooshDelay: 0,
+      visible: true,
+      reveal: 1,
+      life: 24,
+    });
+  }
+  thermalSpawnTimer = 3.5;
   resetAllRacers();
   state = 'playing';
   announce('Player 2 turn. Press Space to launch.');

@@ -20,7 +20,7 @@ export const LEVELS = [
     farColor: C64.BROWN,
     baseSink: 4.5,
     windX: 6,
-    stormCount: 2,
+    stormCount: 4,
     mountainCount: 1,
     chargeDuration: 1.8,
   },
@@ -34,7 +34,7 @@ export const LEVELS = [
     farColor: C64.ORANGE,
     baseSink: 5.2,
     windX: -5,
-    stormCount: 3,
+    stormCount: 6,
     mountainCount: 2,
     chargeDuration: 1.5,
   },
@@ -48,7 +48,7 @@ export const LEVELS = [
     farColor: C64.BROWN,
     baseSink: 6.0,
     windX: 9,
-    stormCount: 4,
+    stormCount: 8,
     mountainCount: 2,
     chargeDuration: 1.3,
   },
@@ -64,23 +64,29 @@ function makeRng(seed) {
 
 export function buildLevel(levelIndex) {
   const def = LEVELS[levelIndex % LEVELS.length];
-  const rng = makeRng(2029 + levelIndex * 7919);
+  const rng = Math.random;
 
   const goalX = def.length - 120;
   const goalWidth = 80;
   const finishX = CLIFF_X + 36;
 
-  // Clouds are all at the same height at the top (CLOUD_Y); only a few become storm clouds
+  // Clouds are all at the same height at the top (CLOUD_Y); random subset become storm clouds
   const clouds = [];
-  const totalClouds = 12 + levelIndex * 2;
+  const totalClouds = 14 + levelIndex * 2;
   const spacing = (goalX - 110) / totalClouds;
-  const stormStep = Math.max(2, Math.floor(totalClouds / def.stormCount));
-  let stormAssigned = 0;
+
+  // Pick random cloud indices (skipping index 0 right over the launch cliff)
+  const candidateIndices = [];
+  for (let i = 1; i < totalClouds; i++) candidateIndices.push(i);
+  for (let i = candidateIndices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidateIndices[i], candidateIndices[j]] = [candidateIndices[j], candidateIndices[i]];
+  }
+  const stormSet = new Set(candidateIndices.slice(0, def.stormCount));
 
   for (let i = 0; i < totalClouds; i++) {
-    const cx = 110 + i * spacing + (rng() - 0.5) * spacing * 0.45;
-    const isStorm = stormAssigned < def.stormCount && i > 0 && i % stormStep === 0;
-    if (isStorm) stormAssigned += 1;
+    const cx = 110 + i * spacing + (rng() - 0.5) * spacing * 0.65;
+    const isStorm = stormSet.has(i);
     clouds.push({
       x: Math.round(cx),
       y: CLOUD_Y,
@@ -96,21 +102,22 @@ export function buildLevel(levelIndex) {
   }
 
   // Random base wind direction and speed + deterministic spatial variation seed
-  const windDir = Math.random() < 0.5 ? -1 : 1;
-  const windSpeed = 2 + Math.floor(Math.random() * 8); // 2 to 9
+  const windDir = rng() < 0.5 ? -1 : 1;
+  const windSpeed = 2 + Math.floor(rng() * 8); // 2 to 9
   const windX = windDir * windSpeed;
-  const windSeed = Math.random() * Math.PI * 2;
+  const windSeed = rng() * Math.PI * 2;
 
-  // 1 or 2 desert mountains along the course that you must climb to clear
+  // 1 or 2 desert mountains at random positions along the course
   const mountains = [];
   const mCount = def.mountainCount || 1;
+  const mSpan = goalX - CLIFF_X - 460;
   for (let i = 0; i < mCount; i++) {
-    const frac = (i + 1) / (mCount + 1);
-    const mx = Math.round(CLIFF_X + 260 + frac * (goalX - CLIFF_X - 420));
+    const segStart = CLIFF_X + 260 + (i / mCount) * mSpan;
+    const mx = Math.round(segStart + rng() * (mSpan / mCount) * 0.75);
     mountains.push({
       x: mx,
-      halfW: 78 + Math.floor(rng() * 18),
-      peakY: 110 - Math.floor(rng() * 14), // Rises to ~96-110px (halfway up)
+      halfW: 74 + Math.floor(rng() * 20),
+      peakY: 112 - Math.floor(rng() * 14),
     });
   }
 
