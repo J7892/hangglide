@@ -132,6 +132,19 @@ class SidAudio {
     this.playTone(base * 1.5, 0.11, 'square', 0.14, 0.1);
   }
 
+  playVarioBeep(vy) {
+    // vy < 0 is climbing (high-pitched fast beeps); vy > 0 is sinking (low-pitched slower beeps)
+    if (vy < -1.0) {
+      const climb = Math.min(1, (-vy - 1.0) / 14);
+      const freq = 760 + climb * 580;
+      this.playTone(freq, 0.055, 'square', 0.12, 0);
+    } else if (vy > 1.5) {
+      const sink = Math.min(1, (vy - 1.5) / 14);
+      const freq = 260 - sink * 85;
+      this.playTone(freq, 0.085, 'triangle', 0.14, 0);
+    }
+  }
+
   playStaticTick(chargeRatio) {
     const freq = 700 + chargeRatio * 1400;
     this.playNoise(0.045, freq, 0.1 + chargeRatio * 0.12, 0, 'highpass');

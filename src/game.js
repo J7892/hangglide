@@ -1,5 +1,5 @@
 import { C64, drawPixelText } from './palette.js';
-import { sidAudio } from './audio.js';
+import { sidAudio } from './audio.js?v=vario';
 import { netManager } from './net.js';
 import {
   LEVELS,
@@ -72,6 +72,8 @@ const p2Keys = { left: false, right: false, up: false, down: false };
 let state = 'title'; // 'title' | 'playing' | 'paused' | 'turn_handoff' | 'flight_summary' | 'level_clear' | 'game_over' | 'victory'
 let selectedModeIdx = 0;
 let gameMode = ALL_GAME_MODES[0].id;
+let varioMode = false;
+let varioBeepTimer = 0;
 let levelIndex = 0;
 let level = buildLevel(0);
 let score = 0;
@@ -228,6 +230,7 @@ function resetAllRacers() {
   p2Keys.left = p2Keys.right = p2Keys.up = p2Keys.down = false;
   camX = 0;
   physicsAcc = 0;
+  varioBeepTimer = 0;
   activeBolt = null;
   lightningFlash = 0;
   bannerTimer = 0;
@@ -426,6 +429,11 @@ window.addEventListener('keydown', (e) => {
       sidAudio.playTurn();
       return;
     }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'v' || e.key === 'V') {
+      varioMode = !varioMode;
+      sidAudio.playTurn();
+      return;
+    }
   }
 
   // Player 1 controls (Arrow keys; controls racer2 when acting as Network Guest!)
@@ -552,6 +560,11 @@ function bindTouchHold(el, onDown, onUp) {
 bindTouchHold(
   touchLeft,
   () => {
+    if (state === 'title') {
+      varioMode = !varioMode;
+      sidAudio.playTurn();
+      return;
+    }
     const lr = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
     if (!p1Keys.left) turnRacer(lr, -1, lr === glider);
     p1Keys.left = true;
@@ -564,6 +577,11 @@ bindTouchHold(
 bindTouchHold(
   touchRight,
   () => {
+    if (state === 'title') {
+      varioMode = !varioMode;
+      sidAudio.playTurn();
+      return;
+    }
     const lr = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
     if (!p1Keys.right) turnRacer(lr, 1, lr === glider);
     p1Keys.right = true;
@@ -1482,6 +1500,27 @@ function updatePlaying(dt) {
     handleFinishOrCrash(p1Status, p2Status);
   }
 
+  // Variometer audio beeps in Vario Mode
+  if (varioMode) {
+    const varioRacer = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
+    if (varioRacer.state === 'flying') {
+      varioBeepTimer -= dt;
+      if (varioBeepTimer <= 0) {
+        if (varioRacer.vy < -1.0) {
+          sidAudio.playVarioBeep(varioRacer.vy);
+          const climb = Math.min(1, (-varioRacer.vy - 1.0) / 14);
+          varioBeepTimer = Math.max(0.14, 0.42 - climb * 0.28);
+        } else if (varioRacer.vy > 1.5) {
+          sidAudio.playVarioBeep(varioRacer.vy);
+          const sink = Math.min(1, (varioRacer.vy - 1.5) / 14);
+          varioBeepTimer = Math.max(0.45, 0.80 - sink * 0.35);
+        } else {
+          varioBeepTimer = 0.1;
+        }
+      }
+    }
+  }
+
   // Camera tracking
   let focusX = glider.x;
   if (gameMode === 'net_2p' && netManager.role === 'guest') {
@@ -1542,17 +1581,19 @@ function drawOffscreenIndicator(racer, label, color) {
 }
 
 function drawOverlayBox(title, lines, titleColor = C64.YELLOW) {
+  const boxH = Math.max(122, 40 + lines.length * 12);
+  const boxY = Math.max(HUD_H + 4, Math.round((SCREEN_H + HUD_H - boxH) / 2));
   ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
-  ctx.fillRect(24, 36, SCREEN_W - 48, 134);
+  ctx.fillRect(24, boxY, SCREEN_W - 48, boxH);
   ctx.fillStyle = C64.LIGHT_BLUE;
-  ctx.fillRect(24, 36, SCREEN_W - 48, 2);
-  ctx.fillRect(24, 168, SCREEN_W - 48, 2);
-  ctx.fillRect(24, 36, 2, 134);
-  ctx.fillRect(SCREEN_W - 26, 36, 2, 134);
+  ctx.fillRect(24, boxY, SCREEN_W - 48, 2);
+  ctx.fillRect(24, boxY + boxH - 2, SCREEN_W - 48, 2);
+  ctx.fillRect(24, boxY, 2, boxH);
+  ctx.fillRect(SCREEN_W - 26, boxY, 2, boxH);
 
-  drawPixelText(ctx, title, SCREEN_W / 2, 46, titleColor, 2, 'center', C64.BLACK);
+  drawPixelText(ctx, title, SCREEN_W / 2, boxY + 10, titleColor, 2, 'center', C64.BLACK);
   lines.forEach((line, idx) => {
-    drawPixelText(ctx, line.text, SCREEN_W / 2, 70 + idx * 12, line.color || C64.WHITE, 1, 'center');
+    drawPixelText(ctx, line.text, SCREEN_W / 2, boxY + 33 + idx * 12, line.color || C64.WHITE, 1, 'center');
   });
 }
 
@@ -1560,8 +1601,10 @@ function render() {
   ctx.clearRect(0, 0, SCREEN_W, SCREEN_H);
 
   drawBackground(ctx, level, camX);
-  drawSinkZones(ctx, level.sinkZones, camX, elapsed);
-  drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
+  if (state === 'title' || !varioMode) {
+    drawSinkZones(ctx, level.sinkZones, camX, elapsed);
+    drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
+  }
   drawTerrain(ctx, level, camX);
   drawDustDevils(ctx, level.dustDevils, camX, elapsed);
   drawClouds(ctx, level.clouds, camX, elapsed);
@@ -1616,10 +1659,14 @@ function render() {
       text: idx === activeIdx ? `> ${m.label} <` : `  ${m.label}  `,
       color: idx === activeIdx ? C64.LIGHT_GREEN : C64.LIGHT_GREY,
     }));
+    lines.push({
+      text: `VARIO MODE: ${varioMode ? 'ON (AUDIO ONLY)' : 'OFF'}`,
+      color: varioMode ? C64.LIGHT_RED : C64.YELLOW,
+    });
     if (isMobileDevice()) {
-      lines.push({ text: 'TAP ARROWS: MODE   GO: START', color: C64.CYAN });
+      lines.push({ text: 'L/R: VARIO   GO: START', color: C64.CYAN });
     } else {
-      lines.push({ text: 'UP/DN OR 1-5: SELECT MODE', color: C64.CYAN });
+      lines.push({ text: 'UP/DN: MODE  L/R OR V: VARIO', color: C64.CYAN });
       lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
     }
     drawOverlayBox('HANG GLIDER', lines, C64.YELLOW);
