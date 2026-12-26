@@ -245,7 +245,10 @@ export function drawWreckage(ctx, glider, camX, isOpponent = false) {
   ctx.fillRect(gx + 2, gy + 1, 2, 2);
 }
 
-export function drawGlider(ctx, glider, camX, time, isOpponent = false) {
+export function drawGlider(ctx, glider, camX, time, isOpponent = false, isFlashing = false) {
+  if (isFlashing && glider.state === 'flying' && Math.floor(time * 12) % 2 === 0) {
+    return;
+  }
   const gx = Math.round(glider.x - camX);
   const gy = Math.round(glider.y);
 

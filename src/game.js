@@ -609,6 +609,8 @@ netManager.onMessage = (msg) => {
     sidAudio.playGoalFanfare();
     state = 'level_clear';
     stateTimer = 0;
+  } else if (msg.t === 'collide') {
+    triggerMidAirCollision();
   }
 };
 
@@ -923,6 +925,35 @@ function updateCpuOpponent(dt) {
   }
 }
 
+function triggerMidAirCollision() {
+  if (glider.state === 'flying') {
+    glider.state = 'falling';
+    glider.endReason = 'MID-AIR COLLISION!';
+    glider.vx = -14;
+    glider.vy = -10;
+  }
+  if (racer2.state === 'flying') {
+    racer2.state = 'falling';
+    racer2.endReason = 'MID-AIR COLLISION!';
+    racer2.vx = 14;
+    racer2.vy = -10;
+  }
+  sidAudio.playTurn();
+  showBanner('MID-AIR COLLISION!', 1.8);
+  announce('Mid-air collision! Both gliders falling!');
+}
+
+function checkGliderCollision() {
+  if (elapsedTime < 10) return;
+  if (glider.state !== 'flying' || racer2.state !== 'flying') return;
+  if (Math.abs(glider.x - racer2.x) < 14 && Math.abs(glider.y - racer2.y) < 8) {
+    triggerMidAirCollision();
+    if (gameMode === 'net_2p' && netManager.role === 'host') {
+      netManager.send({ t: 'collide' });
+    }
+  }
+}
+
 function beginPlayer2Turn() {
   turnPlayer = 2;
   elapsedTime = 0;
@@ -1080,6 +1111,7 @@ function updatePlaying(dt) {
         });
       }
       handleFinishOrCrash(p1Status, p2Status);
+      checkGliderCollision();
     } else {
       // Guest controls racer2 locally
       p2Status = updateHumanRacer(racer2, p1Keys, dt, 'P2', true);
@@ -1120,6 +1152,9 @@ function updatePlaying(dt) {
     }
 
     handleFinishOrCrash(p1Status, p2Status);
+    if (gameMode === '1p_cpu' || gameMode === '2p_sim') {
+      checkGliderCollision();
+    }
   }
 
   // Camera tracking
@@ -1205,17 +1240,20 @@ function render() {
   drawClouds(ctx, level.clouds, camX, elapsed);
 
   if (state !== 'title') {
+    const isGraceFlash =
+      (gameMode === '1p_cpu' || gameMode === '2p_sim' || gameMode === 'net_2p') &&
+      elapsedTime < 10;
     if (gameMode === '1p_cpu' || gameMode === '2p_sim' || gameMode === 'net_2p') {
       if (racer2.state === 'crashing' || racer2.state === 'crashed') {
         drawWreckage(ctx, racer2, camX, true);
       } else if (!racer2.finished) {
-        drawGlider(ctx, racer2, camX, elapsed, true);
+        drawGlider(ctx, racer2, camX, elapsed, true, isGraceFlash);
       }
     }
     if (glider.state === 'crashing' || glider.state === 'crashed') {
       drawWreckage(ctx, glider, camX, gameMode === '2p_turn' && turnPlayer === 2);
     } else {
-      drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2);
+      drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2, isGraceFlash);
     }
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {
       drawOffscreenIndicator(glider, 'P1', C64.YELLOW);
