@@ -1055,7 +1055,7 @@ function render() {
       lines.push({ text: 'UP/DN OR 1-4: SELECT MODE', color: C64.CYAN });
       lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
     }
-    drawOverlayBox('WINDMASTER', lines, C64.YELLOW);
+    drawOverlayBox('HANG GLIDER', lines, C64.YELLOW);
   } else if (state === 'paused') {
     drawOverlayBox('PAUSED', [{ text: 'PRESS SPACE TO RESUME', color: C64.CYAN }]);
   } else if (state === 'turn_handoff') {
