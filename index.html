@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HANG GLIDER — C64 Retro Edition</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="c64-bezel">
+    <header class="bezel-header">
+      <div class="brand-badge">
+        <span class="power-led" aria-hidden="true"></span>
+        <h1>HANG GLIDER <span class="subtitle">C64 EDITION</span></h1>
+      </div>
+      <div class="toolbar" role="toolbar" aria-label="Game controls">
+        <button id="btn-start" type="button">START / RESTART</button>
+        <button id="btn-pause" type="button" aria-pressed="false">PAUSE</button>
+        <button id="btn-sound" type="button" aria-pressed="false">SOUND: ON</button>
+      </div>
+    </header>
+
+    <main class="screen-housing">
+      <div class="crt-frame">
+        <canvas
+          id="game-canvas"
+          width="320"
+          height="200"
+          tabindex="0"
+          aria-label="Hang Glider game screen. Use Left and Right arrow keys to turn the glider, Up and Down arrows to adjust pitch, and Space or Enter to start."
+        ></canvas>
+        <div class="crt-scanlines" aria-hidden="true"></div>
+      </div>
+      <div id="sr-status" class="visually-hidden" aria-live="polite"></div>
+    </main>
+
+    <footer class="bezel-footer">
+      <ul class="controls-legend">
+        <li><kbd>SPACE</kbd> Launch / Pause</li>
+        <li><kbd>←</kbd> <kbd>→</kbd> Turn Left / Right (S-turn in thermals to climb!)</li>
+        <li><kbd>↑</kbd> <kbd>↓</kbd> Flare / Dive</li>
+        <li><kbd>M</kbd> Mute</li>
+      </ul>
+    </footer>
+  </div>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+import { C64 } from './palette.js';
+
+export const SCREEN_W = 320;
+export const SCREEN_H = 200;
+export const HUD_H = 22;
+export const GROUND_Y = SCREEN_H - 12; // 188: flat red desert very close to bottom
+export const CLIFF_X = 48;
+export const CLIFF_Y = 104; // Halfway up the playfield
+export const CLOUD_Y = HUD_H + 15; // Uniform cloud ceiling at the top
+export const MIN_FLIGHT_Y = CLOUD_Y + 6; // Cannot fly above the clouds
+
+export const LEVELS = [
+  {
+    id: 1,
+    name: 'RED DESERT',
+    scenery: 'dunes',
+    length: 1400,
+    skyColor: C64.BLUE,
+    horizonColor: C64.LIGHT_BLUE,
+    farColor: C64.BROWN,
+    baseSink: 7.2,
+    windX: 6,
+    stormCount: 6,
+    chargeDuration: 1.8,
+  },
+  {
+    id: 2,
+    name: 'SCORCHED FLATS',
+    scenery: 'mesas',
+    length: 1700,
+    skyColor: C64.BLUE,
+    horizonColor: C64.PURPLE,
+    farColor: C64.ORANGE,
+    baseSink: 8.0,
+    windX: -5,
+    stormCount: 8,
+    chargeDuration: 1.5,
+  },
+  {
+    id: 3,
+    name: 'SOLAR CANYON',
+    scenery: 'mesas',
+    length: 2000,
+    skyColor: C64.BLUE,
+    horizonColor: C64.CYAN,
+    farColor: C64.BROWN,
+    baseSink: 8.8,
+    windX: 9,
+    stormCount: 10,
+    chargeDuration: 1.3,
+  },
+];
+
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+export function buildLevel(levelIndex) {
+  const def = LEVELS[levelIndex % LEVELS.length];
+  const rng = makeRng(2029 + levelIndex * 7919);
+
+  const goalX = def.length - 120;
+  const goalWidth = 80;
+
+  // Clouds are all at the same height at the top (CLOUD_Y)
+  const clouds = [];
+  const totalClouds = def.stormCount + 6;
+  const spacing = (goalX - 110) / totalClouds;
+
+  for (let i = 0; i < totalClouds; i++) {
+    const cx = 110 + i * spacing + (rng() - 0.5) * spacing * 0.45;
+    const isStorm = i % Math.max(2, Math.floor(totalClouds / def.stormCount)) === 0 || i < def.stormCount;
+    clouds.push({
+      x: Math.round(cx),
+      y: CLOUD_Y,
+      width: 34 + Math.floor(rng() * 14),
+      height: 14,
+      speedX: (rng() - 0.5) * 4,
+      isStorm,
+      darkness: isStorm ? rng() * 0.85 : 0,
+      cycleSpeed: isStorm ? 0.1 + rng() * 0.06 : 0,
+      phase: rng() * Math.PI * 2,
+      dangerRadius: 36,
+    });
+  }
+
+  return {
+    ...def,
+    clouds,
+    thermals: [], // Spawned dynamically with pre-spawn whoosh
+    goalX,
+    goalWidth,
+    goalY: GROUND_Y,
+  };
+}
+
+export function sampleTerrainHeight(x) {
+  if (x <= CLIFF_X) return CLIFF_Y;
+  if (x < CLIFF_X + 16) {
+    const t = (x - CLIFF_X) / 16;
+    return CLIFF_Y + (GROUND_Y - CLIFF_Y) * t;
+  }
+  return GROUND_Y;
+}

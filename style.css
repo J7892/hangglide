@@ -1,0 +1,207 @@
+:root {
+  --c64-blue: #40318d;
+  --c64-light-blue: #7869c4;
+  --c64-dark: #181425;
+  --c64-bezel: #3b352d;
+  --c64-bezel-edge: #574e43;
+  --c64-key: #27221d;
+  --c64-text: #d7d0c3;
+  --c64-led: #e04838;
+  --c64-focus: #bfce72;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background: radial-gradient(circle at 50% 25%, #2a2438 0%, #12101a 75%);
+  color: var(--c64-text);
+  font-family: ui-monospace, "Cascadia Mono", "Courier New", monospace;
+  display: grid;
+  place-items: center;
+}
+
+.c64-bezel {
+  width: min(96vw, 980px);
+  background: linear-gradient(180deg, var(--c64-bezel-edge) 0%, var(--c64-bezel) 14%, #2d2822 100%);
+  border: 3px solid #6a5f52;
+  border-radius: 14px;
+  padding: 14px 18px 16px;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.7),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14);
+}
+
+.bezel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.brand-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.power-led {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c64-led);
+  box-shadow: 0 0 8px var(--c64-led), 0 0 14px rgba(224, 72, 56, 0.6);
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  letter-spacing: 0.12em;
+  color: #f2eadc;
+  text-shadow: 2px 2px 0 #1b1713;
+}
+
+.subtitle {
+  font-size: 0.72em;
+  color: var(--c64-focus);
+  letter-spacing: 0.1em;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button {
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f2eadc;
+  background: var(--c64-key);
+  border: 2px solid #6e6356;
+  border-radius: 5px;
+  padding: 6px 12px;
+  min-height: 32px;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #14110e;
+  transition: transform 0.06s ease, background-color 0.12s ease;
+}
+
+button:hover {
+  background: #3a332b;
+}
+
+button:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #14110e;
+}
+
+button[aria-pressed="true"] {
+  background: #40318d;
+  border-color: #7869c4;
+}
+
+:where(button, canvas):focus-visible {
+  outline: 3px solid var(--c64-focus);
+  outline-offset: 3px;
+}
+
+.screen-housing {
+  background: #141118;
+  padding: 12px;
+  border-radius: 10px;
+  border: 2px solid #1e1a16;
+  box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.85);
+}
+
+.crt-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--c64-light-blue);
+  border: 10px solid var(--c64-light-blue);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px #000;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #40318d;
+  cursor: pointer;
+}
+
+.crt-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.14) 3px,
+    rgba(0, 0, 0, 0.14) 4px
+  );
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.35);
+}
+
+.bezel-footer {
+  margin-top: 12px;
+}
+
+.controls-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 20px;
+  font-size: 0.78rem;
+  color: #cfc6b6;
+}
+
+kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: #231f1b;
+  border: 1px solid #6e6356;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crt-scanlines {
+    display: none;
+  }
+}

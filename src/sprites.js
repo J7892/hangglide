@@ -1,0 +1,236 @@
+import { C64 } from './palette.js';
+import { CLIFF_X, CLIFF_Y, GROUND_Y, HUD_H, SCREEN_H, SCREEN_W } from './levels.js';
+
+export function drawBackground(ctx, level, camX) {
+  // Sky fill
+  ctx.fillStyle = level.skyColor;
+  ctx.fillRect(0, HUD_H, SCREEN_W, SCREEN_H - HUD_H);
+
+  // Subtle C64 horizon band near the desert floor
+  ctx.fillStyle = level.horizonColor;
+  ctx.fillRect(0, GROUND_Y - 14, SCREEN_W, 14);
+  for (let x = 0; x < SCREEN_W; x += 2) {
+    ctx.fillRect(x, GROUND_Y - 16, 1, 2);
+  }
+
+  // Subtle distant desert mesas/dunes in far parallax (decorative only)
+  const parallaxX = Math.floor(camX * 0.22);
+  ctx.fillStyle = level.farColor;
+  for (let sx = -48; sx < SCREEN_W + 48; sx += 48) {
+    const worldIdx = Math.floor((sx + parallaxX) / 48);
+    const offset = -((parallaxX % 48 + 48) % 48);
+    const bx = sx + offset + 48;
+    const h = 8 + Math.abs((worldIdx * 13) % 12);
+
+    if (level.scenery === 'mesas') {
+      ctx.fillRect(bx - 14, GROUND_Y - h, 28, h);
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(bx - 24, GROUND_Y);
+      ctx.lineTo(bx, GROUND_Y - h);
+      ctx.lineTo(bx + 24, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+export function drawTerrain(ctx, level, camX) {
+  // Flat red desert floor very close to the bottom of the screen
+  ctx.fillStyle = C64.RED;
+  ctx.fillRect(0, GROUND_Y, SCREEN_W, SCREEN_H - GROUND_Y);
+
+  // Crisp top desert rim + subtle pixel dither
+  ctx.fillStyle = C64.LIGHT_RED;
+  ctx.fillRect(0, GROUND_Y, SCREEN_W, 2);
+  ctx.fillStyle = C64.ORANGE;
+  for (let x = (Math.floor(camX) % 6 + 6) % 6; x < SCREEN_W; x += 6) {
+    ctx.fillRect(x, GROUND_Y + 4, 2, 1);
+  }
+
+  // Launch cliff halfway up on the left
+  const cliffRightScreen = Math.round(CLIFF_X - camX);
+  if (cliffRightScreen + 20 > 0) {
+    const cliffLeft = Math.max(0, Math.round(0 - camX));
+    ctx.fillStyle = C64.BROWN;
+    ctx.beginPath();
+    ctx.moveTo(cliffLeft, GROUND_Y);
+    ctx.lineTo(cliffLeft, CLIFF_Y);
+    ctx.lineTo(cliffRightScreen, CLIFF_Y);
+    ctx.lineTo(cliffRightScreen + 16, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cliff top ledge highlight
+    ctx.fillStyle = C64.ORANGE;
+    ctx.fillRect(cliffLeft, CLIFF_Y, Math.max(0, cliffRightScreen - cliffLeft), 2);
+  }
+
+  // Goal Landing Pad + Windsock
+  const gx = Math.round(level.goalX - camX);
+  if (gx < SCREEN_W + 20 && gx + level.goalWidth > -20) {
+    const gy = level.goalY;
+    for (let cx = 0; cx < level.goalWidth; cx += 6) {
+      ctx.fillStyle = (cx / 6) % 2 === 0 ? C64.WHITE : C64.YELLOW;
+      ctx.fillRect(gx + cx, gy - 2, 6, 4);
+    }
+    const poleX = gx + level.goalWidth - 8;
+    ctx.fillStyle = C64.WHITE;
+    ctx.fillRect(poleX, gy - 24, 2, 22);
+    // Windsock points in wind direction
+    const wDir = level.windX >= 0 ? 1 : -1;
+    ctx.fillStyle = C64.YELLOW;
+    ctx.fillRect(wDir > 0 ? poleX + 2 : poleX - 8, gy - 24, 8, 5);
+    ctx.fillStyle = C64.RED;
+    ctx.fillRect(wDir > 0 ? poleX + 5 : poleX - 5, gy - 24, 3, 5);
+  }
+}
+
+export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
+  for (const th of thermals) {
+    if (!th.visible) continue;
+    const sx = Math.round(th.x - camX);
+    if (sx + th.width < -10 || sx > SCREEN_W + 10) continue;
+
+    // Grow from bottom up as it fades in
+    const growTop = th.bottomY - (th.bottomY - th.topY) * Math.min(1, th.reveal);
+
+    for (let strand = 0; strand < 3; strand++) {
+      const baseX = sx + 6 + strand * Math.floor((th.width - 12) / 2);
+      const isLit = playerInThermal === th;
+      ctx.fillStyle = isLit
+        ? (strand === 1 ? C64.WHITE : C64.LIGHT_GREEN)
+        : (strand === 1 ? C64.CYAN : C64.LIGHT_BLUE);
+
+      for (let y = th.bottomY; y > growTop; y -= 4) {
+        const wave = Math.round(Math.sin((y * 0.14) + time * 5.5 + th.phase + strand * 1.7) * 3);
+        ctx.fillRect(baseX + wave, y, 2, 2);
+      }
+    }
+  }
+}
+
+export function drawClouds(ctx, clouds, camX, time) {
+  for (const cloud of clouds) {
+    const cx = Math.round(cloud.x - camX);
+    if (cx + cloud.width < -20 || cx - cloud.width > SCREEN_W + 20) continue;
+
+    let bodyColor = C64.WHITE;
+    let shadeColor = C64.LIGHT_GREY;
+
+    if (cloud.isStorm) {
+      if (cloud.darkness >= 0.72) {
+        bodyColor = C64.BLACK;
+        shadeColor = C64.DARK_GREY;
+      } else if (cloud.darkness >= 0.45) {
+        bodyColor = C64.DARK_GREY;
+        shadeColor = C64.GREY;
+      } else if (cloud.darkness >= 0.22) {
+        bodyColor = C64.GREY;
+        shadeColor = C64.LIGHT_GREY;
+      }
+    }
+
+    const x = cx - Math.floor(cloud.width / 2);
+    const y = Math.round(cloud.y - cloud.height / 2);
+    const w = cloud.width;
+    const h = cloud.height;
+
+    ctx.fillStyle = shadeColor;
+    ctx.fillRect(x + 2, y + 4, w - 4, h - 3);
+    ctx.fillStyle = bodyColor;
+    ctx.fillRect(x, y + 4, w, h - 6);
+    ctx.fillRect(x + 5, y, w - 10, h - 2);
+    ctx.fillRect(x + 10, y - 3, w - 20, 5);
+
+    if (cloud.isStorm && cloud.darkness >= 0.72) {
+      if (Math.floor(time * 12 + cloud.phase * 5) % 2 === 0) {
+        ctx.fillStyle = C64.YELLOW;
+        const sx = cx + Math.round(Math.sin(time * 19 + cloud.phase) * (w * 0.3));
+        const sy = y + h;
+        ctx.fillRect(sx, sy, 2, 3);
+        ctx.fillRect(sx - 2, sy + 3, 2, 2);
+      }
+    }
+  }
+}
+
+export function drawLightningBolt(ctx, x1, y1, x2, y2) {
+  const segments = 7;
+  let px = x1;
+  let py = y1;
+
+  for (let i = 1; i <= segments; i++) {
+    const t = i / segments;
+    const nx = x1 + (x2 - x1) * t + (i < segments ? ((i % 2 === 0 ? 1 : -1) * 7) : 0);
+    const ny = y1 + (y2 - y1) * t;
+
+    const steps = Math.max(Math.abs(nx - px), Math.abs(ny - py));
+    for (let s = 0; s <= steps; s++) {
+      const st = steps === 0 ? 0 : s / steps;
+      const bx = Math.round(px + (nx - px) * st);
+      const by = Math.round(py + (ny - py) * st);
+      ctx.fillStyle = C64.WHITE;
+      ctx.fillRect(bx, by, 2, 2);
+      ctx.fillStyle = C64.YELLOW;
+      ctx.fillRect(bx - 1, by, 1, 2);
+    }
+    px = nx;
+    py = ny;
+  }
+}
+
+export function drawGlider(ctx, glider, camX, time) {
+  const gx = Math.round(glider.x - camX);
+  const gy = Math.round(glider.y);
+
+  if (glider.staticCharge > 0.15 && glider.state === 'flying') {
+    const sparkCount = Math.ceil(glider.staticCharge * 4);
+    ctx.fillStyle = Math.floor(time * 20) % 2 === 0 ? C64.YELLOW : C64.CYAN;
+    for (let i = 0; i < sparkCount; i++) {
+      const ang = time * 14 + i * 1.7;
+      const sx = gx + Math.round(Math.cos(ang) * 11);
+      const sy = gy + Math.round(Math.sin(ang) * 7);
+      ctx.fillRect(sx, sy, 2, 2);
+    }
+  }
+
+  ctx.save();
+  ctx.translate(gx, gy);
+
+  if (glider.state === 'falling') {
+    const frame = Math.floor(time * 16) % 4;
+    ctx.rotate((frame * Math.PI) / 2);
+  } else if (glider.state !== 'ready') {
+    ctx.rotate(glider.pitch * 0.22 * glider.facing);
+  }
+
+  const dir = glider.facing >= 0 ? 1 : -1;
+  const banking = glider.turnTimer > 0;
+
+  if (banking) {
+    ctx.fillStyle = C64.RED;
+    ctx.fillRect(-5, -4, 10, 2);
+    ctx.fillStyle = C64.YELLOW;
+    ctx.fillRect(-3, -2, 6, 2);
+    ctx.fillStyle = C64.WHITE;
+    ctx.fillRect(-1, 1, 2, 3);
+    ctx.fillStyle = C64.CYAN;
+    ctx.fillRect(-2, 4, 4, 2);
+  } else {
+    ctx.fillStyle = C64.YELLOW;
+    ctx.fillRect(-9 * dir, -4, 14 * dir, 2);
+    ctx.fillStyle = C64.RED;
+    ctx.fillRect(-7 * dir, -2, 15 * dir, 2);
+    ctx.fillStyle = C64.WHITE;
+    ctx.fillRect(8 * dir, -2, 2 * dir, 2);
+    ctx.fillStyle = C64.LIGHT_GREY;
+    ctx.fillRect(-1, 0, 2, 3);
+    ctx.fillStyle = C64.CYAN;
+    ctx.fillRect(-4 * dir, 3, 6 * dir, 2);
+    ctx.fillStyle = C64.WHITE;
+    ctx.fillRect(1 * dir, 1, 3 * dir, 2);
+  }
+
+  ctx.restore();
+}
