@@ -48,6 +48,35 @@ export function drawTerrain(ctx, level, camX) {
     ctx.fillRect(x, GROUND_Y + 4, 2, 1);
   }
 
+  // Desert mountains that must be cleared
+  if (level.mountains) {
+    for (const m of level.mountains) {
+      const mx = Math.round(m.x - camX);
+      if (mx + m.halfW < -10 || mx - m.halfW > SCREEN_W + 10) continue;
+
+      ctx.fillStyle = C64.BROWN;
+      ctx.beginPath();
+      ctx.moveTo(mx - m.halfW, GROUND_Y);
+      ctx.lineTo(mx, m.peakY);
+      ctx.lineTo(mx + m.halfW, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Sunlit left slope highlight
+      ctx.fillStyle = C64.ORANGE;
+      ctx.beginPath();
+      ctx.moveTo(mx - m.halfW, GROUND_Y);
+      ctx.lineTo(mx, m.peakY);
+      ctx.lineTo(mx - Math.round(m.halfW * 0.15), GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crisp peak cap
+      ctx.fillStyle = C64.LIGHT_RED;
+      ctx.fillRect(mx - 3, m.peakY, 6, 3);
+    }
+  }
+
   // Launch cliff halfway up on the left
   const cliffRightScreen = Math.round(CLIFF_X - camX);
   if (cliffRightScreen + 20 > 0) {

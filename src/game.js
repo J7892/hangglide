@@ -162,7 +162,14 @@ function seedHazards() {
   level.dustDevils = [];
   const devilCount = 2 + levelIndex;
   for (let i = 0; i < devilCount; i++) {
-    const dx = 180 + ((i + 0.4) / devilCount) * (level.pylonX - 220);
+    let dx = 180 + ((i + 0.4) / devilCount) * (level.pylonX - 220);
+    if (level.mountains) {
+      for (const m of level.mountains) {
+        if (Math.abs(dx - m.x) < m.halfW + 12) {
+          dx = m.x + m.halfW + 20;
+        }
+      }
+    }
     level.dustDevils.push({
       x: Math.round(dx),
       height: 36,
@@ -683,7 +690,7 @@ function updateThermalsAndHazards(dt) {
     level.thermals.push({
       x: Math.round(spawnX),
       width: thWidth,
-      bottomY: GROUND_Y - 2,
+      bottomY: Math.round(sampleTerrainHeight(spawnX, level.mountains)) - 2,
       topY: MIN_FLIGHT_Y,
       strength: 11,
       phase: Math.random() * Math.PI * 2,
@@ -861,7 +868,7 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       return 'finished';
     }
 
-    if (racer.y + 5 >= sampleTerrainHeight(racer.x)) {
+    if (racer.y + 5 >= sampleTerrainHeight(racer.x, level.mountains)) {
       racer.state = 'landed';
       racer.endReason = 'SANK OUT - SAFE LANDING';
       return 'landed';
@@ -871,7 +878,7 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
     racer.x += racer.vx * dt;
     racer.y += racer.vy * dt;
 
-    const terrainY = sampleTerrainHeight(racer.x);
+    const terrainY = sampleTerrainHeight(racer.x, level.mountains);
     if (racer.y + 5 >= terrainY) {
       racer.y = terrainY - 2;
       racer.vx = 0;
@@ -905,7 +912,7 @@ function updateCpuOpponent(dt) {
     racer2.vy = Math.min(95, racer2.vy + 110 * dt);
     racer2.x += racer2.vx * dt;
     racer2.y += racer2.vy * dt;
-    const terrainY = sampleTerrainHeight(racer2.x);
+    const terrainY = sampleTerrainHeight(racer2.x, level.mountains);
     if (racer2.y + 5 >= terrainY) {
       racer2.y = terrainY - 2;
       racer2.vx = 0;
@@ -953,8 +960,17 @@ function updateCpuOpponent(dt) {
     }
   }
 
-  // CPU seeks and S-turns inside thermals when below ~125px
-  const needsAltitude = racer2.y > 118;
+  // CPU seeks and S-turns inside thermals when below ~118px or approaching a mountain
+  let mountainAhead = false;
+  if (level.mountains) {
+    for (const m of level.mountains) {
+      if (Math.abs(m.x - racer2.x) < m.halfW + 90 && racer2.y > m.peakY - 14) {
+        mountainAhead = true;
+        break;
+      }
+    }
+  }
+  const needsAltitude = racer2.y > 118 || mountainAhead;
   let desiredFacing = raceDir;
   if (cpuThermal && needsAltitude) {
     const center = cpuThermal.x + cpuThermal.width * 0.5;
@@ -1018,8 +1034,8 @@ function updateCpuOpponent(dt) {
     }
   }
 
-  // CPU lands if it sinks to the desert floor
-  if (racer2.y + 5 >= sampleTerrainHeight(racer2.x)) {
+  // CPU lands if it sinks to the desert floor or mountain slope
+  if (racer2.y + 5 >= sampleTerrainHeight(racer2.x, level.mountains)) {
     racer2.state = 'landed';
     showBanner('CPU LANDED SHORT!', 1.8);
     return;

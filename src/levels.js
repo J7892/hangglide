@@ -14,39 +14,42 @@ export const LEVELS = [
     id: 1,
     name: 'RED DESERT',
     scenery: 'dunes',
-    length: 1400,
+    length: 2400,
     skyColor: C64.BLUE,
     horizonColor: C64.LIGHT_BLUE,
     farColor: C64.BROWN,
     baseSink: 4.5,
     windX: 6,
     stormCount: 2,
+    mountainCount: 1,
     chargeDuration: 1.8,
   },
   {
     id: 2,
     name: 'SCORCHED FLATS',
     scenery: 'mesas',
-    length: 1700,
+    length: 2900,
     skyColor: C64.BLUE,
     horizonColor: C64.PURPLE,
     farColor: C64.ORANGE,
     baseSink: 5.2,
     windX: -5,
     stormCount: 3,
+    mountainCount: 2,
     chargeDuration: 1.5,
   },
   {
     id: 3,
     name: 'SOLAR CANYON',
     scenery: 'mesas',
-    length: 2000,
+    length: 3400,
     skyColor: C64.BLUE,
     horizonColor: C64.CYAN,
     farColor: C64.BROWN,
     baseSink: 6.0,
     windX: 9,
     stormCount: 4,
+    mountainCount: 2,
     chargeDuration: 1.3,
   },
 ];
@@ -97,10 +100,24 @@ export function buildLevel(levelIndex) {
   const windSpeed = 2 + Math.floor(Math.random() * 9); // 2 to 10
   const windX = windDir * windSpeed;
 
+  // 1 or 2 desert mountains along the course that you must climb to clear
+  const mountains = [];
+  const mCount = def.mountainCount || 1;
+  for (let i = 0; i < mCount; i++) {
+    const frac = (i + 1) / (mCount + 1);
+    const mx = Math.round(CLIFF_X + 260 + frac * (goalX - CLIFF_X - 420));
+    mountains.push({
+      x: mx,
+      halfW: 78 + Math.floor(rng() * 18),
+      peakY: 110 - Math.floor(rng() * 14), // Rises to ~96-110px (halfway up)
+    });
+  }
+
   return {
     ...def,
     windX,
     clouds,
+    mountains,
     thermals: [], // Spawned dynamically with pre-spawn whoosh
     dustDevils: [], // Swirling desert floor hazards
     sinkZones: [], // Downward sink columns
@@ -112,11 +129,20 @@ export function buildLevel(levelIndex) {
   };
 }
 
-export function sampleTerrainHeight(x) {
+export function sampleTerrainHeight(x, mountains = []) {
   if (x <= CLIFF_X) return CLIFF_Y;
   if (x < CLIFF_X + 16) {
     const t = (x - CLIFF_X) / 16;
     return CLIFF_Y + (GROUND_Y - CLIFF_Y) * t;
   }
-  return GROUND_Y;
+  let h = GROUND_Y;
+  for (const m of mountains) {
+    const dist = Math.abs(x - m.x);
+    if (dist < m.halfW) {
+      const t = 1 - dist / m.halfW;
+      const my = GROUND_Y - (GROUND_Y - m.peakY) * t;
+      if (my < h) h = my;
+    }
+  }
+  return h;
 }
