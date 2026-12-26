@@ -837,15 +837,18 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
     let targetPitch = 0;
     if (ctrlKeys.up) targetPitch = -1;
     else if (ctrlKeys.down) targetPitch = 1;
-    racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * 6);
+    const pitchRate = targetPitch === 0 ? 2.2 : 5.5;
+    racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * pitchRate);
+    if (targetPitch === 0 && Math.abs(racer.pitch) < 0.01) racer.pitch = 0;
 
     const localWind = getWindAt(level, racer.x);
-    const airspeed = 25 + (racer.pitch > 0 ? 11 : racer.pitch < 0 ? -6 : 0);
+    const airspeed = 25 + (racer.pitch >= 0 ? racer.pitch * 11 : racer.pitch * 6);
     const turnSlowdown = racer.turnTimer > 0 ? 0.4 : 1;
     const targetVx = racer.facing * airspeed * turnSlowdown + localWind;
     racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
 
-    let targetVy = level.baseSink + (racer.pitch > 0 ? 4.0 : racer.pitch < 0 ? -1.5 : 0);
+    const pitchSink = racer.pitch >= 0 ? racer.pitch * 4.0 : racer.pitch * 1.5;
+    let targetVy = level.baseSink + pitchSink;
     if (racer.activeThermal) {
       const passiveLift = -2.0;
       const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength : 0;
@@ -1128,13 +1131,16 @@ function updateCpuOpponent(dt) {
     }
   }
 
-  racer2.pitch += (desiredPitch - racer2.pitch) * Math.min(1, dt * 6);
-  const airspeed = 25 + (racer2.pitch > 0 ? 11 : racer2.pitch < 0 ? -6 : 0);
+  const cpuPitchRate = desiredPitch === 0 ? 2.2 : 5.5;
+  racer2.pitch += (desiredPitch - racer2.pitch) * Math.min(1, dt * cpuPitchRate);
+  if (desiredPitch === 0 && Math.abs(racer2.pitch) < 0.01) racer2.pitch = 0;
+  const airspeed = 25 + (racer2.pitch >= 0 ? racer2.pitch * 11 : racer2.pitch * 6);
   const turnSlowdown = racer2.turnTimer > 0 ? 0.4 : 1;
   const targetVx = racer2.facing * airspeed * turnSlowdown + getWindAt(level, racer2.x);
   racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 4.5);
 
-  let targetVy = level.baseSink + (racer2.pitch > 0 ? 4.0 : racer2.pitch < 0 ? -1.5 : 0);
+  const cpuPitchSink = racer2.pitch >= 0 ? racer2.pitch * 4.0 : racer2.pitch * 1.5;
+  let targetVy = level.baseSink + cpuPitchSink;
   if (cpuThermal) {
     targetVy = -2.0 + (racer2.thermalBoost > 0 ? -cpuThermal.strength : 0);
   } else if (cpuSink) {
