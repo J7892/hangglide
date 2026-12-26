@@ -220,9 +220,29 @@ export function drawLightningBolt(ctx, x1, y1, x2, y2) {
   }
 }
 
+export function drawCrashParticles(ctx, particles, camX) {
+  for (const p of particles) {
+    const px = Math.round(p.x - camX);
+    const py = Math.round(p.y);
+    if (px < -4 || px > SCREEN_W + 4) continue;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(px, py, p.size, p.size);
+  }
+}
+
 export function drawGlider(ctx, glider, camX, time, isOpponent = false) {
   const gx = Math.round(glider.x - camX);
   const gy = Math.round(glider.y);
+
+  // Trailing smoke/spark pixels while falling out of control
+  if (glider.state === 'falling') {
+    for (let i = 1; i <= 3; i++) {
+      const tx = gx - Math.round(glider.vx * 0.04 * i) + ((i % 2 === 0 ? 1 : -1) * 2);
+      const ty = gy - Math.round(glider.vy * 0.04 * i) - i * 2;
+      ctx.fillStyle = i === 1 ? C64.YELLOW : i === 2 ? C64.LIGHT_RED : C64.GREY;
+      ctx.fillRect(tx, ty, 2, 2);
+    }
+  }
 
   if (glider.staticCharge > 0.15 && glider.state === 'flying') {
     const sparkCount = Math.ceil(glider.staticCharge * 4);

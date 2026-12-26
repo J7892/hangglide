@@ -20,6 +20,7 @@ import {
   drawDustDevils,
   drawClouds,
   drawLightningBolt,
+  drawCrashParticles,
   drawGlider,
 } from './sprites.js';
 
@@ -80,6 +81,7 @@ let lastAnnouncement = '';
 let summaryTitle = '';
 let summaryColor = C64.YELLOW;
 let summaryReason = '';
+let crashParticles = [];
 
 // 2P Turn Match-Up state
 let turnPlayer = 1;
@@ -100,8 +102,9 @@ function createRacer(offsetX = -2) {
     thermalCombo: 0,
     staticCharge: 0,
     leg: 'out',
-    state: 'ready', // 'ready' | 'flying' | 'falling' | 'landed' | 'crashed'
+    state: 'ready', // 'ready' | 'flying' | 'falling' | 'crashing' | 'landed' | 'crashed'
     endReason: '',
+    crashTimer: 0,
     finished: false,
     finishTime: null,
     maxReachX: CLIFF_X + offsetX,
@@ -171,6 +174,24 @@ function resetAllRacers() {
   activeBolt = null;
   lightningFlash = 0;
   bannerTimer = 0;
+  crashParticles = [];
+}
+
+function spawnCrashParticles(x, y) {
+  const colors = [C64.YELLOW, C64.RED, C64.ORANGE, C64.WHITE, C64.LIGHT_RED];
+  for (let i = 0; i < 16; i++) {
+    const angle = -Math.PI * Math.random();
+    const speed = 20 + Math.random() * 55;
+    crashParticles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 12,
+      size: Math.random() > 0.4 ? 2 : 3,
+      color: colors[i % colors.length],
+      life: 0.75 + Math.random() * 0.35,
+    });
+  }
 }
 
 function startNewGame() {
@@ -613,13 +634,22 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       racer.maxReachX = racer.x;
     }
 
-    // Hitting a dust devil causes an immediate crash
+    // Hitting a dust devil tosses the glider into a tumbling fall
     for (const dd of level.dustDevils) {
       if (Math.abs(racer.x - dd.x) < 11 && racer.y >= GROUND_Y - dd.height) {
-        racer.state = 'crashed';
+        racer.state = 'falling';
         racer.endReason = 'CAUGHT IN A DUST DEVIL!';
-        return 'crashed';
+        racer.vy = -28;
+        racer.vx = (racer.x >= dd.x ? 1 : -1) * 18;
+        sidAudio.playTurn();
+        showBanner(`${label} CAUGHT IN DUST DEVIL!`, 1.4);
+        announce(`${label} caught in a dust devil! Falling!`);
+        break;
       }
+    }
+
+    if (racer.state === 'falling') {
+      return 'ok';
     }
 
     let nearestBlackCloud = null;
@@ -685,9 +715,19 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
     racer.x += racer.vx * dt;
     racer.y += racer.vy * dt;
 
-    if (racer.y + 5 >= sampleTerrainHeight(racer.x)) {
-      racer.state = 'crashed';
+    const terrainY = sampleTerrainHeight(racer.x);
+    if (racer.y + 5 >= terrainY) {
+      racer.y = terrainY - 4;
+      racer.state = 'crashing';
+      racer.crashTimer = 0.65;
       racer.endReason = racer.endReason || 'CRASHED ON DESERT!';
+      spawnCrashParticles(racer.x, terrainY - 3);
+      sidAudio.playCrash();
+    }
+  } else if (racer.state === 'crashing') {
+    racer.crashTimer -= dt;
+    if (racer.crashTimer <= 0) {
+      racer.state = 'crashed';
       return 'crashed';
     }
   }
@@ -840,6 +880,15 @@ function updatePlaying(dt) {
     if (activeBolt.timer <= 0) activeBolt = null;
   }
 
+  for (let i = crashParticles.length - 1; i >= 0; i--) {
+    const p = crashParticles[i];
+    p.vy += 120 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= dt;
+    if (p.life <= 0) crashParticles.splice(i, 1);
+  }
+
   if (glider.state === 'ready') return;
 
   elapsedTime += dt;
@@ -854,7 +903,10 @@ function updatePlaying(dt) {
   );
 
   let p2Status = 'ok';
-  if (gameMode === '2p_sim' && (racer2.state === 'flying' || racer2.state === 'falling')) {
+  if (
+    gameMode === '2p_sim' &&
+    (racer2.state === 'flying' || racer2.state === 'falling' || racer2.state === 'crashing')
+  ) {
     p2Status = updateHumanRacer(racer2, p2Keys, dt, 'P2', false);
   }
 
@@ -955,13 +1007,15 @@ function render() {
     if (
       (gameMode === '1p_cpu' || gameMode === '2p_sim') &&
       !racer2.finished &&
-      racer2.state !== 'crashed'
+      racer2.state !== 'crashed' &&
+      racer2.state !== 'crashing'
     ) {
       drawGlider(ctx, racer2, camX, elapsed, true);
     }
-    if (glider.state !== 'crashed') {
+    if (glider.state !== 'crashed' && glider.state !== 'crashing') {
       drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2);
     }
+    drawCrashParticles(ctx, crashParticles, camX);
     if (gameMode === '2p_sim') {
       drawOffscreenIndicator(glider, 'P1', C64.YELLOW);
       drawOffscreenIndicator(racer2, 'P2', C64.LIGHT_GREEN);
