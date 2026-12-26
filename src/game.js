@@ -220,7 +220,7 @@ function startNewGame() {
   btnPause.setAttribute('aria-pressed', 'false');
   btnPause.textContent = 'PAUSE';
   if (gameMode === 'net_2p' && netManager.role === 'host') {
-    netManager.send({ t: 'init', lvl: levelIndex });
+    netManager.send({ t: 'init', lvl: levelIndex, wind: level.windX });
   }
   announce(`Started ${modeObj.label}. Press Space to launch.`);
   canvas.focus();
@@ -559,6 +559,7 @@ netManager.onMessage = (msg) => {
     levelIndex = msg.lvl || 0;
     elapsedTime = 0;
     level = buildLevel(levelIndex);
+    if (typeof msg.wind === 'number') level.windX = msg.wind;
     seedHazards();
     resetAllRacers();
     state = 'playing';
@@ -925,7 +926,9 @@ function updateCpuOpponent(dt) {
 function beginPlayer2Turn() {
   turnPlayer = 2;
   elapsedTime = 0;
+  const matchWind = level.windX;
   level = buildLevel(levelIndex);
+  level.windX = matchWind;
   seedHazards();
   thermalSpawnTimer = 2.0;
   resetAllRacers();

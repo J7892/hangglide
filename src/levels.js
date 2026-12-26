@@ -92,8 +92,14 @@ export function buildLevel(levelIndex) {
     });
   }
 
+  // Random wind direction and speed for every race
+  const windDir = Math.random() < 0.5 ? -1 : 1;
+  const windSpeed = 2 + Math.floor(Math.random() * 9); // 2 to 10
+  const windX = windDir * windSpeed;
+
   return {
     ...def,
+    windX,
     clouds,
     thermals: [], // Spawned dynamically with pre-spawn whoosh
     dustDevils: [], // Swirling desert floor hazards
