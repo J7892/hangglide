@@ -29,22 +29,38 @@ const btnStart = document.getElementById('btn-start');
 const btnPause = document.getElementById('btn-pause');
 const btnSound = document.getElementById('btn-sound');
 const srStatus = document.getElementById('sr-status');
+const touchLeft = document.getElementById('touch-left');
+const touchRight = document.getElementById('touch-right');
+const touchUp = document.getElementById('touch-up');
+const touchDown = document.getElementById('touch-down');
+const touchAction = document.getElementById('touch-action');
 
 const HIGH_SCORE_KEY = 'hangglider_c64_highscore';
 
-const GAME_MODES = [
-  { id: '1p_cpu', label: '1P VS CPU RACE' },
-  { id: '1p_time', label: '1P ELAPSED TIME' },
-  { id: '2p_sim', label: '2P SIMULTANEOUS' },
-  { id: '2p_turn', label: '2P TURN MATCH-UP' },
+const ALL_GAME_MODES = [
+  { id: '1p_cpu', label: '1P VS CPU RACE', mobile: true },
+  { id: '1p_time', label: '1P ELAPSED TIME', mobile: true },
+  { id: '2p_sim', label: '2P SIMULTANEOUS', mobile: false },
+  { id: '2p_turn', label: '2P TURN MATCH-UP', mobile: false },
 ];
+
+function isMobileDevice() {
+  return (
+    window.matchMedia('(pointer: coarse)').matches ||
+    /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  );
+}
+
+function getAvailableModes() {
+  return isMobileDevice() ? ALL_GAME_MODES.filter((m) => m.mobile) : ALL_GAME_MODES;
+}
 
 const p1Keys = { left: false, right: false, up: false, down: false };
 const p2Keys = { left: false, right: false, up: false, down: false };
 
-let state = 'title'; // 'title' | 'playing' | 'paused' | 'turn_handoff' | 'level_clear' | 'game_over' | 'victory'
+let state = 'title'; // 'title' | 'playing' | 'paused' | 'turn_handoff' | 'flight_summary' | 'level_clear' | 'game_over' | 'victory'
 let selectedModeIdx = 0;
-let gameMode = GAME_MODES[0].id;
+let gameMode = ALL_GAME_MODES[0].id;
 let levelIndex = 0;
 let level = buildLevel(0);
 let score = 0;
@@ -160,7 +176,9 @@ function resetAllRacers() {
 function startNewGame() {
   sidAudio.ensureContext();
   sidAudio.stopTitleMusic();
-  gameMode = GAME_MODES[selectedModeIdx].id;
+  const modes = getAvailableModes();
+  const modeObj = modes[selectedModeIdx % modes.length];
+  gameMode = modeObj.id;
   levelIndex = 0;
   score = 0;
   lives = 3;
@@ -176,7 +194,7 @@ function startNewGame() {
   state = 'playing';
   btnPause.setAttribute('aria-pressed', 'false');
   btnPause.textContent = 'PAUSE';
-  announce(`Started ${GAME_MODES[selectedModeIdx].label}. Press Space to launch.`);
+  announce(`Started ${modeObj.label}. Press Space to launch.`);
   canvas.focus();
 }
 
@@ -277,17 +295,18 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (state === 'title') {
+    const modes = getAvailableModes();
     if (e.key === 'ArrowUp') {
-      selectedModeIdx = (selectedModeIdx - 1 + GAME_MODES.length) % GAME_MODES.length;
+      selectedModeIdx = (selectedModeIdx - 1 + modes.length) % modes.length;
       sidAudio.playTurn();
       return;
     }
     if (e.key === 'ArrowDown') {
-      selectedModeIdx = (selectedModeIdx + 1) % GAME_MODES.length;
+      selectedModeIdx = (selectedModeIdx + 1) % modes.length;
       sidAudio.playTurn();
       return;
     }
-    if (e.key >= '1' && e.key <= '4') {
+    if (e.key >= '1' && e.key <= String(modes.length)) {
       selectedModeIdx = Number(e.key) - 1;
       sidAudio.playTurn();
       return;
@@ -367,6 +386,101 @@ canvas.addEventListener('click', () => {
   if (state === 'title') sidAudio.startTitleMusic();
   canvas.focus();
 });
+
+function handleActionTrigger() {
+  sidAudio.ensureContext();
+  if (
+    state === 'title' ||
+    state === 'game_over' ||
+    state === 'victory' ||
+    (state === 'level_clear' && gameMode === '2p_turn')
+  ) {
+    startNewGame();
+  } else if (state === 'flight_summary') {
+    continueAfterSummary();
+  } else if (state === 'turn_handoff') {
+    beginPlayer2Turn();
+  } else if (state === 'playing' && glider.state === 'ready') {
+    launchRacers();
+  }
+}
+
+function bindTouchHold(el, onDown, onUp) {
+  if (!el) return;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sidAudio.ensureContext();
+    onDown();
+  });
+  const end = (e) => {
+    e.preventDefault();
+    onUp();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerleave', end);
+}
+
+bindTouchHold(
+  touchLeft,
+  () => {
+    if (!p1Keys.left) turnRacer(glider, -1, true);
+    p1Keys.left = true;
+  },
+  () => {
+    p1Keys.left = false;
+  }
+);
+
+bindTouchHold(
+  touchRight,
+  () => {
+    if (!p1Keys.right) turnRacer(glider, 1, true);
+    p1Keys.right = true;
+  },
+  () => {
+    p1Keys.right = false;
+  }
+);
+
+bindTouchHold(
+  touchUp,
+  () => {
+    if (state === 'title') {
+      const modes = getAvailableModes();
+      selectedModeIdx = (selectedModeIdx - 1 + modes.length) % modes.length;
+      sidAudio.playTurn();
+      return;
+    }
+    p1Keys.up = true;
+  },
+  () => {
+    p1Keys.up = false;
+  }
+);
+
+bindTouchHold(
+  touchDown,
+  () => {
+    if (state === 'title') {
+      const modes = getAvailableModes();
+      selectedModeIdx = (selectedModeIdx + 1) % modes.length;
+      sidAudio.playTurn();
+      return;
+    }
+    p1Keys.down = true;
+  },
+  () => {
+    p1Keys.down = false;
+  }
+);
+
+if (touchAction) {
+  touchAction.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    handleActionTrigger();
+  });
+}
 
 function updateClouds(dt) {
   for (const cloud of level.clouds) {
@@ -875,12 +989,18 @@ function render() {
   }
 
   if (state === 'title') {
-    const lines = GAME_MODES.map((m, idx) => ({
-      text: idx === selectedModeIdx ? `> ${m.label} <` : `  ${m.label}  `,
-      color: idx === selectedModeIdx ? C64.LIGHT_GREEN : C64.LIGHT_GREY,
+    const modes = getAvailableModes();
+    const activeIdx = selectedModeIdx % modes.length;
+    const lines = modes.map((m, idx) => ({
+      text: idx === activeIdx ? `> ${m.label} <` : `  ${m.label}  `,
+      color: idx === activeIdx ? C64.LIGHT_GREEN : C64.LIGHT_GREY,
     }));
-    lines.push({ text: 'UP/DN OR 1-4: SELECT MODE', color: C64.CYAN });
-    lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
+    if (isMobileDevice()) {
+      lines.push({ text: 'TAP ARROWS: MODE   GO: START', color: C64.CYAN });
+    } else {
+      lines.push({ text: 'UP/DN OR 1-4: SELECT MODE', color: C64.CYAN });
+      lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
+    }
     drawOverlayBox('WINDMASTER', lines, C64.YELLOW);
   } else if (state === 'paused') {
     drawOverlayBox('PAUSED', [{ text: 'PRESS SPACE TO RESUME', color: C64.CYAN }]);
