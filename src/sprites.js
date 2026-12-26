@@ -220,14 +220,29 @@ export function drawLightningBolt(ctx, x1, y1, x2, y2) {
   }
 }
 
-export function drawCrashParticles(ctx, particles, camX) {
-  for (const p of particles) {
-    const px = Math.round(p.x - camX);
-    const py = Math.round(p.y);
-    if (px < -4 || px > SCREEN_W + 4) continue;
-    ctx.fillStyle = p.color;
-    ctx.fillRect(px, py, p.size, p.size);
-  }
+export function drawWreckage(ctx, glider, camX, isOpponent = false) {
+  const gx = Math.round(glider.x - camX);
+  const gy = Math.round(glider.y);
+  if (gx < -20 || gx > SCREEN_W + 20) return;
+
+  const wingTop = isOpponent ? C64.LIGHT_GREEN : C64.YELLOW;
+  const wingMain = isOpponent ? C64.PURPLE : C64.RED;
+
+  // Crumpled wing & broken frame resting on the desert floor
+  ctx.fillStyle = C64.LIGHT_GREY;
+  ctx.fillRect(gx - 9, gy - 1, 8, 1);
+  ctx.fillRect(gx + 2, gy - 2, 7, 1);
+  ctx.fillStyle = wingMain;
+  ctx.fillRect(gx - 8, gy, 10, 2);
+  ctx.fillRect(gx + 1, gy - 1, 6, 2);
+  ctx.fillStyle = wingTop;
+  ctx.fillRect(gx - 6, gy - 2, 5, 2);
+  ctx.fillRect(gx + 3, gy, 4, 2);
+  // Pilot beside wreckage
+  ctx.fillStyle = C64.CYAN;
+  ctx.fillRect(gx - 3, gy + 1, 5, 2);
+  ctx.fillStyle = C64.WHITE;
+  ctx.fillRect(gx + 2, gy + 1, 2, 2);
 }
 
 export function drawGlider(ctx, glider, camX, time, isOpponent = false) {

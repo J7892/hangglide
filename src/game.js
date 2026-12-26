@@ -21,7 +21,7 @@ import {
   drawDustDevils,
   drawClouds,
   drawLightningBolt,
-  drawCrashParticles,
+  drawWreckage,
   drawGlider,
 } from './sprites.js';
 
@@ -89,7 +89,6 @@ let lastAnnouncement = '';
 let summaryTitle = '';
 let summaryColor = C64.YELLOW;
 let summaryReason = '';
-let crashParticles = [];
 let netSyncTimer = 0;
 
 // 2P Turn Match-Up state
@@ -183,24 +182,6 @@ function resetAllRacers() {
   activeBolt = null;
   lightningFlash = 0;
   bannerTimer = 0;
-  crashParticles = [];
-}
-
-function spawnCrashParticles(x, y) {
-  const colors = [C64.YELLOW, C64.RED, C64.ORANGE, C64.WHITE, C64.LIGHT_RED];
-  for (let i = 0; i < 16; i++) {
-    const angle = -Math.PI * Math.random();
-    const speed = 20 + Math.random() * 55;
-    crashParticles.push({
-      x,
-      y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 12,
-      size: Math.random() > 0.4 ? 2 : 3,
-      color: colors[i % colors.length],
-      life: 0.75 + Math.random() * 0.35,
-    });
-  }
 }
 
 function startNewGame() {
@@ -860,11 +841,12 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 
     const terrainY = sampleTerrainHeight(racer.x);
     if (racer.y + 5 >= terrainY) {
-      racer.y = terrainY - 4;
+      racer.y = terrainY - 2;
+      racer.vx = 0;
+      racer.vy = 0;
       racer.state = 'crashing';
       racer.crashTimer = 0.65;
       racer.endReason = racer.endReason || 'CRASHED ON DESERT!';
-      spawnCrashParticles(racer.x, terrainY - 3);
       sidAudio.playCrash();
     }
   } else if (racer.state === 'crashing') {
@@ -1028,15 +1010,6 @@ function updatePlaying(dt) {
   if (activeBolt) {
     activeBolt.timer -= dt;
     if (activeBolt.timer <= 0) activeBolt = null;
-  }
-
-  for (let i = crashParticles.length - 1; i >= 0; i--) {
-    const p = crashParticles[i];
-    p.vy += 120 * dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.life -= dt;
-    if (p.life <= 0) crashParticles.splice(i, 1);
   }
 
   if (glider.state === 'ready' && (!isGuestNet || racer2.state === 'ready')) return;
@@ -1207,18 +1180,18 @@ function render() {
   drawClouds(ctx, level.clouds, camX, elapsed);
 
   if (state !== 'title') {
-    if (
-      (gameMode === '1p_cpu' || gameMode === '2p_sim' || gameMode === 'net_2p') &&
-      !racer2.finished &&
-      racer2.state !== 'crashed' &&
-      racer2.state !== 'crashing'
-    ) {
-      drawGlider(ctx, racer2, camX, elapsed, true);
+    if (gameMode === '1p_cpu' || gameMode === '2p_sim' || gameMode === 'net_2p') {
+      if (racer2.state === 'crashing' || racer2.state === 'crashed') {
+        drawWreckage(ctx, racer2, camX, true);
+      } else if (!racer2.finished) {
+        drawGlider(ctx, racer2, camX, elapsed, true);
+      }
     }
-    if (glider.state !== 'crashed' && glider.state !== 'crashing') {
+    if (glider.state === 'crashing' || glider.state === 'crashed') {
+      drawWreckage(ctx, glider, camX, gameMode === '2p_turn' && turnPlayer === 2);
+    } else {
       drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2);
     }
-    drawCrashParticles(ctx, crashParticles, camX);
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {
       drawOffscreenIndicator(glider, 'P1', C64.YELLOW);
       drawOffscreenIndicator(racer2, 'P2', C64.LIGHT_GREEN);
