@@ -858,6 +858,7 @@ netManager.onConnected = (role) => {
   if (role === 'host') {
     startNewGame();
   } else {
+    sidAudio.stopTitleMusic();
     levelIndex = 0;
     score = 0;
     lives = 3;
@@ -880,6 +881,7 @@ netManager.onDisconnected = () => {
 netManager.onMessage = (msg) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.t === 'init') {
+    sidAudio.stopTitleMusic();
     levelIndex = msg.lvl || 0;
     elapsedTime = 0;
     level = buildLevel(levelIndex, getDifficulty());
@@ -1813,6 +1815,7 @@ function loop(now) {
     camX = (camX + 14 * dt) % (level.length - SCREEN_W);
     updateClouds(dt);
   } else if (state === 'playing') {
+    sidAudio.stopTitleMusic();
     elapsed += dt;
     physicsAcc += dt;
     while (physicsAcc >= FIXED_DT) {
