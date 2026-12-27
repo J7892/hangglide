@@ -150,7 +150,7 @@ function createRacer(offsetX = -2) {
     thermalBoost: 0,
     thermalCombo: 0,
     staticCharge: 0,
-    chargingCloud: null,
+    cloudCharges: new Map(),
     leg: 'out',
     state: 'ready', // 'ready' | 'flying' | 'falling' | 'crashing' | 'landed' | 'crashed'
     endReason: '',
@@ -1232,12 +1232,24 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       }
     }
 
-    if (nearestBlackCloud) {
-      if (racer.chargingCloud !== nearestBlackCloud) {
-        racer.chargingCloud = nearestBlackCloud;
-        racer.staticCharge = 0;
+    // Drain any storm clouds the glider is not currently under
+    let maxRemainingCharge = 0;
+    for (const [cloud, chg] of racer.cloudCharges.entries()) {
+      if (cloud === nearestBlackCloud) continue;
+      const decayed = chg - dt * 0.85;
+      if (decayed <= 0) {
+        racer.cloudCharges.delete(cloud);
+      } else {
+        racer.cloudCharges.set(cloud, decayed);
+        if (decayed > maxRemainingCharge) maxRemainingCharge = decayed;
       }
-      racer.staticCharge += dt / level.chargeDuration;
+    }
+
+    if (nearestBlackCloud) {
+      const nextCharge = (racer.cloudCharges.get(nearestBlackCloud) || 0) + dt / level.chargeDuration;
+      racer.cloudCharges.set(nearestBlackCloud, nextCharge);
+      racer.staticCharge = Math.min(1, nextCharge);
+
       if (racer.staticCharge >= 0.65) {
         nearestBlackCloud.preStrike = true;
       }
@@ -1267,10 +1279,7 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
         announce(`${label} struck by lightning!`);
       }
     } else {
-      racer.staticCharge = Math.max(0, racer.staticCharge - dt * 0.85);
-      if (racer.staticCharge === 0) {
-        racer.chargingCloud = null;
-      }
+      racer.staticCharge = Math.min(1, maxRemainingCharge);
     }
 
     if (racer.leg === 'out' && racer.x >= level.pylonX - 10) {
