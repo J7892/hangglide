@@ -92,9 +92,9 @@ function toggleGraphicsStyle() {
   applyCanvasResolution();
   if (btnGfx) {
     btnGfx.setAttribute('aria-pressed', String(graphicsStyle === 'c64'));
-    btnGfx.textContent = graphicsStyle === 'modern' ? 'GFX: MODERN' : 'GFX: C64';
+    btnGfx.textContent = graphicsStyle === 'modern' ? 'GFX: MODERN' : 'GFX: RETRO';
   }
-  announce(`Graphics style set to ${graphicsStyle}.`);
+  announce(`Graphics style set to ${graphicsStyle === 'modern' ? 'modern' : 'retro'}.`);
 }
 
 applyCanvasResolution();
