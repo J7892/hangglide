@@ -20,6 +20,7 @@ import {
   drawThermals,
   drawSinkZones,
   drawDustDevils,
+  drawWindStreaks,
   drawClouds,
   drawLightningBolt,
   drawWreckage,
@@ -93,6 +94,7 @@ let summaryTitle = '';
 let summaryColor = C64.YELLOW;
 let summaryReason = '';
 let netSyncTimer = 0;
+let windStreaks = [];
 
 // 2P Turn Match-Up state
 let turnPlayer = 1;
@@ -218,6 +220,32 @@ function seedHazards() {
   }
 }
 
+function seedWindStreaks() {
+  windStreaks = [];
+  for (let i = 0; i < 16; i++) {
+    windStreaks.push({
+      x: Math.random() * SCREEN_W,
+      y: MIN_FLIGHT_Y + 8 + Math.random() * (GROUND_Y - MIN_FLIGHT_Y - 20),
+      len: Math.random() > 0.5 ? 3 : 2,
+    });
+  }
+}
+
+function updateWindStreaks(dt) {
+  if (windStreaks.length === 0) seedWindStreaks();
+  for (const s of windStreaks) {
+    const w = getWindAt(level, s.x);
+    s.x += w * 4.2 * dt;
+    if (s.x < camX - 8) {
+      s.x = camX + SCREEN_W + Math.random() * 8;
+      s.y = MIN_FLIGHT_Y + 8 + Math.random() * (GROUND_Y - MIN_FLIGHT_Y - 20);
+    } else if (s.x > camX + SCREEN_W + 8) {
+      s.x = camX - Math.random() * 8;
+      s.y = MIN_FLIGHT_Y + 8 + Math.random() * (GROUND_Y - MIN_FLIGHT_Y - 20);
+    }
+  }
+}
+
 function resetRacer(racer, offsetX) {
   Object.assign(racer, createRacer(offsetX));
 }
@@ -292,6 +320,9 @@ function startNextLevel() {
   if (levelIndex >= LEVELS.length) {
     state = 'victory';
     stateTimer = 0;
+    if (gameMode === 'net_2p' && netManager.role === 'host') {
+      netManager.send({ t: 'victory' });
+    }
     announce(`Champion! Final score ${score}, Elapsed Time ${formatTime(elapsedTime)}.`);
     return;
   }
@@ -300,6 +331,19 @@ function startNextLevel() {
   thermalSpawnTimer = 2.0;
   resetAllRacers();
   state = 'playing';
+  if (gameMode === 'net_2p' && netManager.role === 'host') {
+    netManager.send({
+      t: 'init',
+      lvl: levelIndex,
+      wind: level.windX,
+      windSeed: level.windSeed,
+      clouds: level.clouds,
+      mountains: level.mountains,
+      sinkZones: level.sinkZones,
+      dustDevils: level.dustDevils,
+      thermals: level.thermals,
+    });
+  }
   announce(`Level ${levelIndex + 1}: ${level.name}. Press Space to launch.`);
 }
 
@@ -508,9 +552,40 @@ btnPause.addEventListener('click', togglePause);
 if (btnMenu) btnMenu.addEventListener('click', returnToMenu);
 btnSound.addEventListener('click', toggleMute);
 
-canvas.addEventListener('click', () => {
+canvas.addEventListener('click', (e) => {
   sidAudio.ensureContext();
-  if (state === 'title') sidAudio.startTitleMusic();
+  if (state === 'title') {
+    sidAudio.startTitleMusic();
+    // Allow tapping/clicking directly on menu rows on the canvas
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * SCREEN_W;
+    const cy = ((e.clientY - rect.top) / rect.height) * SCREEN_H;
+    const modes = getAvailableModes();
+    const lineCount = modes.length + (isMobileDevice() ? 2 : 3);
+    const boxH = Math.max(122, 40 + lineCount * 12);
+    const boxY = Math.max(HUD_H + 4, Math.round((SCREEN_H + HUD_H - boxH) / 2));
+
+    if (cx >= 28 && cx <= SCREEN_W - 28) {
+      for (let i = 0; i < modes.length; i++) {
+        const rowY = boxY + 33 + i * 12;
+        if (cy >= rowY - 3 && cy <= rowY + 9) {
+          if (selectedModeIdx === i) {
+            startNewGame();
+          } else {
+            selectedModeIdx = i;
+            sidAudio.playTurn();
+          }
+          canvas.focus();
+          return;
+        }
+      }
+      const varioRowY = boxY + 33 + modes.length * 12;
+      if (cy >= varioRowY - 3 && cy <= varioRowY + 9) {
+        varioMode = !varioMode;
+        sidAudio.playTurn();
+      }
+    }
+  }
   canvas.focus();
 });
 
@@ -699,7 +774,8 @@ netManager.onMessage = (msg) => {
     sidAudio.playTurn();
     showBanner('RACE TO THE TURN PYLON!', 2.0);
   } else if (msg.t === 'whoosh') {
-    sidAudio.playThermalWhoosh();
+    const wx = typeof msg.x === 'number' ? msg.x - racer2.x : 0;
+    sidAudio.playThermalWhoosh(wx);
   } else if (msg.t === 'state' && netManager.role === 'guest') {
     elapsedTime = msg.et ?? elapsedTime;
     if (typeof msg.wind === 'number') level.windX = msg.wind;
@@ -739,6 +815,9 @@ netManager.onMessage = (msg) => {
     sidAudio.playGoalFanfare();
     state = 'level_clear';
     stateTimer = 0;
+  } else if (msg.t === 'victory') {
+    state = 'victory';
+    stateTimer = 0;
   }
 };
 
@@ -757,6 +836,7 @@ if (btnNetCancel) {
 
 function updateClouds(dt) {
   for (const cloud of level.clouds) {
+    cloud.preStrike = false;
     cloud.x += (cloud.speedX + level.windX * 0.25) * dt;
     if (cloud.x < 40) {
       cloud.x = 40;
@@ -812,10 +892,11 @@ function updateThermalsAndHazards(dt) {
       life: 24,
     });
 
-    if (Math.abs(spawnX - glider.x) < 260) {
-      sidAudio.playThermalWhoosh();
+    const dx = spawnX - glider.x;
+    if (Math.abs(dx) < 280) {
+      sidAudio.playThermalWhoosh(dx);
       if (gameMode === 'net_2p' && netManager.role === 'host') {
-        netManager.send({ t: 'whoosh' });
+        netManager.send({ t: 'whoosh', x: spawnX });
       }
     }
     thermalSpawnTimer = 3.5 + Math.random() * 2.5;
@@ -955,6 +1036,9 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 
     if (nearestBlackCloud) {
       racer.staticCharge += dt / level.chargeDuration;
+      if (racer.staticCharge >= 0.65) {
+        nearestBlackCloud.preStrike = true;
+      }
       if (isPrimary) {
         staticBeepTimer -= dt;
         if (staticBeepTimer <= 0) {
@@ -1162,6 +1246,7 @@ function handleFinishOrCrash(p1Status, p2Status) {
 
 function updatePlaying(dt) {
   updateClouds(dt);
+  updateWindStreaks(dt);
   const isGuestNet = gameMode === 'net_2p' && netManager.role === 'guest';
   if (!isGuestNet) {
     updateThermalsAndHazards(dt);
@@ -1318,6 +1403,10 @@ function drawHud() {
   const windSpd = String(Math.abs(currentWind)).padStart(2, '0');
   drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 110, 4, C64.CYAN, 1);
 
+  if (varioMode) {
+    drawPixelText(ctx, 'VARIO', 156, 4, C64.YELLOW, 1);
+  }
+
   drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 192, 4, C64.LIGHT_GREY, 1);
 
   const legProgress = glider.leg === 'out'
@@ -1363,6 +1452,7 @@ function render() {
   ctx.clearRect(0, 0, SCREEN_W, SCREEN_H);
 
   drawBackground(ctx, level, camX);
+  drawWindStreaks(ctx, windStreaks, camX);
   if (state === 'title' || !varioMode) {
     drawSinkZones(ctx, level.sinkZones, camX, elapsed);
     drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
@@ -1530,6 +1620,7 @@ function loop(now) {
     elapsed += dt;
     camX = (camX + 14 * dt) % (level.length - SCREEN_W);
     updateClouds(dt);
+    updateWindStreaks(dt);
   } else if (state === 'playing') {
     elapsed += dt;
     physicsAcc += dt;

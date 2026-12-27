@@ -179,6 +179,15 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
   }
 }
 
+export function drawWindStreaks(ctx, streaks, camX) {
+  ctx.fillStyle = C64.CYAN;
+  for (const s of streaks) {
+    const sx = Math.round(s.x - camX);
+    if (sx < -6 || sx > SCREEN_W + 6) continue;
+    ctx.fillRect(sx, Math.round(s.y), s.len, 1);
+  }
+}
+
 export function drawClouds(ctx, clouds, camX, time) {
   for (const cloud of clouds) {
     const cx = Math.round(cloud.x - camX);
@@ -213,7 +222,15 @@ export function drawClouds(ctx, clouds, camX, time) {
     ctx.fillRect(x + 10, y - 3, w - 20, 5);
 
     if (cloud.isStorm && cloud.darkness >= 0.72) {
-      if (Math.floor(time * 12 + cloud.phase * 5) % 2 === 0) {
+      if (cloud.preStrike) {
+        // Rapid yellow/cyan pre-strike warning sparks ~0.5s before lightning
+        for (let k = 0; k < 3; k++) {
+          ctx.fillStyle = (Math.floor(time * 28) + k) % 2 === 0 ? C64.YELLOW : C64.CYAN;
+          const sx = cx + Math.round(Math.sin(time * 31 + k * 2.1) * (w * 0.38));
+          const sy = y + h + (k % 2) * 3;
+          ctx.fillRect(sx, sy, 2, 4);
+        }
+      } else if (Math.floor(time * 12 + cloud.phase * 5) % 2 === 0) {
         ctx.fillStyle = C64.YELLOW;
         const sx = cx + Math.round(Math.sin(time * 19 + cloud.phase) * (w * 0.3));
         const sy = y + h;

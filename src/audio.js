@@ -100,8 +100,11 @@ class SidAudio {
     this.playTone(260, 0.06, 'triangle', 0.1, 0, 190);
   }
 
-  playThermalWhoosh() {
+  playThermalWhoosh(dx = 0) {
     if (this.muted || !this.ensureContext() || !this.noiseBuffer) return;
+    const distRatio = Math.max(0, 1 - Math.abs(dx) / 280);
+    if (distRatio <= 0.05) return;
+
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -114,13 +117,23 @@ class SidAudio {
     filter.frequency.exponentialRampToValueAtTime(340, now + 1.05);
 
     const gain = this.ctx.createGain();
+    const peakVol = 0.05 + distRatio * 0.24;
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.24, now + 0.35);
+    gain.gain.linearRampToValueAtTime(peakVol, now + 0.35);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-0.85, Math.min(0.85, dx / 180)), now);
+      gain.connect(panner);
+      panner.connect(this.master);
+    } else {
+      gain.connect(this.master);
+    }
+
     src.start(now);
     src.stop(now + 1.15);
   }
