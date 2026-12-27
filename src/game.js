@@ -1139,7 +1139,15 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       const targetVx = racer.facing * airspeed * turnSlowdown + localWind;
       racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
 
-      const pitchSink = racer.pitch >= 0 ? racer.pitch * (4.0 + racer.diveBoost * 0.12) : racer.pitch * 1.1;
+      // Zoom climb when flaring with airspeed (stronger out of a dive); mush/sink near stall
+      let pitchSink;
+      if (racer.pitch >= 0) {
+        pitchSink = racer.pitch * (4.0 + racer.diveBoost * 0.12);
+      } else if (racer.diveBoost >= 0) {
+        pitchSink = racer.pitch * (2.8 + racer.diveBoost * 0.55);
+      } else {
+        pitchSink = racer.pitch * 2.8 * Math.max(0, 1 + racer.diveBoost / 12) + (-racer.diveBoost * 0.28);
+      }
       let targetVy = level.baseSink + pitchSink;
       if (racer.activeThermal) {
         const passiveLift = -2.0;
