@@ -366,15 +366,6 @@ function startNewGame() {
 
 function startNextLevel() {
   levelIndex += 1;
-  if (levelIndex >= LEVELS.length) {
-    state = 'victory';
-    stateTimer = 0;
-    if (gameMode === 'net_2p' && netManager.role === 'host') {
-      netManager.send({ t: 'victory' });
-    }
-    announce(`Champion! Final score ${score}, Elapsed Time ${formatTime(elapsedTime)}.`);
-    return;
-  }
   level = buildLevel(levelIndex, getDifficulty());
   seedHazards();
   thermalSpawnTimer = 2.0;
@@ -394,7 +385,7 @@ function startNextLevel() {
       thermals: level.thermals,
     });
   }
-  announce(`Level ${levelIndex + 1}: ${level.name}. Press Space to launch.`);
+  announce(`Course ${level.id}: ${level.name}. Press Space to launch.`);
 }
 
 function launchRacers() {
@@ -1683,10 +1674,10 @@ function render() {
     } else {
       const resText = `ELAPSED TIME: ${formatTime(elapsedTime)}`;
       drawOverlayBox(
-        'COURSE CLEAR!',
+        `COURSE ${level.id} CLEAR!`,
         [
           { text: resText, color: C64.LIGHT_GREEN },
-          { text: 'PREPARING NEXT COURSE...', color: C64.CYAN },
+          { text: `PREPARING COURSE ${level.id + 1}...`, color: C64.CYAN },
         ],
         C64.LIGHT_GREEN
       );

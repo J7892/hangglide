@@ -96,7 +96,17 @@ function makeRng(seed) {
 }
 
 export function buildLevel(levelIndex, diff = DIFFICULTIES[1]) {
-  const def = LEVELS[levelIndex % LEVELS.length];
+  const baseDef = LEVELS[levelIndex % LEVELS.length];
+  const extra = Math.max(0, levelIndex - 2);
+  const def = {
+    ...baseDef,
+    id: levelIndex + 1,
+    length: Math.min(4800, baseDef.length + extra * 300),
+    stormCount: baseDef.stormCount + Math.min(6, extra),
+    mountainCount: Math.min(4, baseDef.mountainCount + Math.floor(extra / 2)),
+    chargeDuration: Math.max(0.95, Number((baseDef.chargeDuration - extra * 0.08).toFixed(2))),
+    baseSink: baseDef.baseSink + Math.min(0.4, extra * 0.06),
+  };
   const rng = Math.random;
 
   const goalX = def.length - 120;
