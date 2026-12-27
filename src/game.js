@@ -555,6 +555,9 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
 
+  // Ignore OS key auto-repeat during gameplay so holding Dive/Flare doesn't spam keydown work
+  if (e.repeat && state !== 'title') return;
+
   if (state === 'title') {
     const modes = getAvailableModes();
     const totalRows = modes.length + 3; // modes + VARIO + DIFFICULTY + SERIES
@@ -2010,26 +2013,19 @@ function loop(now) {
   }
 
   render();
-  // Attempt autoplay on load, and unlock immediately on any first user gesture anywhere
+  requestAnimationFrame(loop);
+}
+
+// Attempt autoplay on load, and unlock immediately on first user gesture anywhere
 sidAudio.startTitleMusic();
 const unlockAudioOnGesture = () => {
   sidAudio.ensureContext();
   if (state === 'title') {
     sidAudio.startTitleMusic();
   }
-};
-window.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
-window.addEventListener('keydown', unlockAudioOnGesture, { passive: true });
-
-requestAnimationFrame(loop);
-}
-
-// Attempt autoplay on load, and unlock immediately on any first user gesture anywhere
-sidAudio.startTitleMusic();
-const unlockAudioOnGesture = () => {
-  sidAudio.ensureContext();
-  if (state === 'title') {
-    sidAudio.startTitleMusic();
+  if (sidAudio.ctx && sidAudio.ctx.state === 'running') {
+    window.removeEventListener('pointerdown', unlockAudioOnGesture);
+    window.removeEventListener('keydown', unlockAudioOnGesture);
   }
 };
 window.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
