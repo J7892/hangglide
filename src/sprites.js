@@ -397,162 +397,160 @@ export function drawGlider(ctx, glider, camX, time, isOpponent = false, style = 
 }
 
 function drawModernGlider(ctx, dir, banking, isOpponent) {
-  const sailPrimary = isOpponent ? '#8c52ff' : '#e6392f';
-  const sailAccent = isOpponent ? '#7fe089' : '#f7c948';
-  const sailUnderside = isOpponent ? '#4c2b8f' : '#94221c';
+  const sailTop = isOpponent ? '#7fe089' : '#e6392f';
+  const sailUnder = isOpponent ? '#4c2b8f' : '#d8dde4';
+  const sailEdge = isOpponent ? '#522888' : '#3a3f47';
+  const podColor = isOpponent ? '#3a2d5c' : '#3a424d';
+  const podStripe = isOpponent ? '#7fe089' : '#e6392f';
 
   ctx.scale(dir, 1);
 
   if (banking) {
-    // Banked turn: angled delta wing showing swept planform and control bar
-    ctx.strokeStyle = 'rgba(220, 232, 245, 0.7)';
-    ctx.lineWidth = 0.45;
+    // Banked turn: topless swept delta wing tilted toward viewer
+    ctx.fillStyle = sailUnder;
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(-7, -1);
-    ctx.moveTo(0, -6);
-    ctx.lineTo(7, -1);
-    ctx.stroke();
-
-    // Wing tilted edge-on
-    ctx.fillStyle = sailUnderside;
-    ctx.beginPath();
-    ctx.moveTo(-8.5, -1);
-    ctx.quadraticCurveTo(0, -4.5, 8.5, -1);
-    ctx.lineTo(5, 0.6);
-    ctx.quadraticCurveTo(0, -1.5, -5, 0.6);
+    ctx.moveTo(-10, -2.5);
+    ctx.lineTo(0, -5.8);
+    ctx.lineTo(10, -2.5);
+    ctx.lineTo(0, -1.0);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = sailAccent;
+    ctx.fillStyle = sailTop;
     ctx.beginPath();
-    ctx.moveTo(-7, -1.2);
-    ctx.quadraticCurveTo(0, -4, 7, -1.2);
-    ctx.lineTo(0, -2.5);
+    ctx.moveTo(-9.5, -2.5);
+    ctx.lineTo(0, -5.6);
+    ctx.lineTo(9.5, -2.5);
+    ctx.lineTo(0, -3.4);
     ctx.closePath();
     ctx.fill();
 
-    // Kingpost
+    // Forward-angled A-frame & base bar
     ctx.strokeStyle = '#cfd8e3';
     ctx.lineWidth = 0.7;
     ctx.beginPath();
-    ctx.moveTo(0, -3.5);
-    ctx.lineTo(0, -6);
-    ctx.stroke();
-
-    // A-frame downtubes & base bar
-    ctx.beginPath();
-    ctx.moveTo(0, -1);
-    ctx.lineTo(-2.5, 3.2);
-    ctx.lineTo(2.5, 3.2);
+    ctx.moveTo(0, -2.4);
+    ctx.lineTo(-2.6, 3.2);
+    ctx.lineTo(2.6, 3.2);
     ctx.closePath();
     ctx.stroke();
 
-    // Pilot tucked in pod harness
-    ctx.fillStyle = '#25446b';
+    // Pilot tucked in pod
+    ctx.fillStyle = podColor;
     ctx.beginPath();
-    ctx.ellipse(0, 4.3, 2.2, 1.3, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 4.2, 2.2, 1.3, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#f5f7fa';
+    ctx.fillStyle = '#c8d0d8';
     ctx.beginPath();
-    ctx.arc(0, 2.6, 1.3, 0, Math.PI * 2);
+    ctx.arc(0, 2.2, 1.3, 0, Math.PI * 2);
     ctx.fill();
     return;
   }
 
-  // Side profile of realistic swept competition hang glider
-  // Rigging wires from kingpost to nose & trailing keel
-  ctx.strokeStyle = 'rgba(220, 232, 245, 0.65)';
-  ctx.lineWidth = 0.4;
-  ctx.beginPath();
-  ctx.moveTo(0.5, -6.4);
-  ctx.lineTo(10.5, -1.3);
-  ctx.moveTo(0.5, -6.4);
-  ctx.lineTo(-10, -2.4);
-  ctx.stroke();
-
-  // Kingpost mast
-  ctx.strokeStyle = '#d4dce6';
-  ctx.lineWidth = 0.75;
-  ctx.beginPath();
-  ctx.moveTo(0.5, -3.2);
-  ctx.lineTo(0.5, -6.4);
-  ctx.stroke();
-
-  // Underside / shadowed rear sail
-  ctx.fillStyle = sailUnderside;
-  ctx.beginPath();
-  ctx.moveTo(-10.5, -2.2);
-  ctx.quadraticCurveTo(-2, -1.2, 10.5, -1.2);
-  ctx.lineTo(5, -0.5);
-  ctx.quadraticCurveTo(-3, -0.5, -10.5, -2.2);
-  ctx.closePath();
-  ctx.fill();
-
-  // Main cambered airfoil wing sail
-  const grad = ctx.createLinearGradient(-10, -5, 10, -1);
-  grad.addColorStop(0, sailPrimary);
-  grad.addColorStop(0.55, sailAccent);
-  grad.addColorStop(1, '#ffffff');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.moveTo(-10.5, -2.3);
-  ctx.quadraticCurveTo(-2, -5.0, 10.8, -1.3);
-  ctx.lineTo(9.2, -0.9);
-  ctx.quadraticCurveTo(-1.5, -2.4, -10.5, -2.3);
-  ctx.closePath();
-  ctx.fill();
-
-  // Leading-edge stripe
-  ctx.strokeStyle = sailPrimary;
-  ctx.lineWidth = 0.65;
-  ctx.beginPath();
-  ctx.moveTo(-10.2, -2.3);
-  ctx.quadraticCurveTo(-2, -4.8, 10.4, -1.3);
-  ctx.stroke();
-
-  // Hang strap & A-frame control bar
-  ctx.strokeStyle = '#cfd8e3';
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  ctx.moveTo(0.5, -1.8);
-  ctx.lineTo(2.4, 3.0);
-  ctx.moveTo(0.5, -1.8);
-  ctx.lineTo(-1.2, 3.0);
-  ctx.moveTo(-1.2, 3.0);
-  ctx.lineTo(2.6, 3.0);
-  ctx.stroke();
-
-  // Hang strap to harness
-  ctx.strokeStyle = '#222831';
+  // Stylized topless hang glider matching reference silhouette:
+  // 1. Rear keel stinger tube extending back from center root
+  ctx.strokeStyle = '#b8c2cc';
   ctx.lineWidth = 0.6;
   ctx.beginPath();
-  ctx.moveTo(-0.2, -1.6);
-  ctx.lineTo(-1.8, 2.2);
+  ctx.moveTo(-3.5, -2.5);
+  ctx.lineTo(-10.5, -0.5);
   ctx.stroke();
 
-  // Prone pilot in streamlined pod harness
-  ctx.fillStyle = '#234268';
+  // 2. Rigging wires from control bar up to nose and rear keel
+  ctx.strokeStyle = 'rgba(220, 230, 240, 0.55)';
+  ctx.lineWidth = 0.35;
   ctx.beginPath();
-  ctx.moveTo(-6.8, 3.6);
-  ctx.quadraticCurveTo(-3.2, 1.8, 1.5, 2.5);
-  ctx.quadraticCurveTo(1.2, 4.4, -3.5, 4.5);
+  ctx.moveTo(5.6, 3.2);
+  ctx.lineTo(11.4, -5.8);
+  ctx.moveTo(5.6, 3.2);
+  ctx.lineTo(-4.8, -2.2);
+  ctx.stroke();
+
+  // 3. Wing underside (near & far swept wing panels)
+  ctx.fillStyle = sailUnder;
+  ctx.beginPath();
+  ctx.moveTo(11.6, -5.8);   // Nose
+  ctx.lineTo(-13.2, -3.4);  // Far/left wingtip
+  ctx.lineTo(-4.5, -2.0);   // Trailing center keel
+  ctx.lineTo(3.2, -3.5);    // Root
   ctx.closePath();
   ctx.fill();
 
-  // Pilot arms gripping control bar
-  ctx.strokeStyle = '#3b6ea5';
-  ctx.lineWidth = 0.9;
+  // 4. Wing leading edge / top surface (nose-high sweep)
+  ctx.fillStyle = sailTop;
   ctx.beginPath();
-  ctx.moveTo(0.5, 2.7);
-  ctx.lineTo(2.3, 3.0);
+  ctx.moveTo(11.8, -5.9);   // Nose
+  ctx.quadraticCurveTo(2.0, -5.5, -13.4, -3.4); // Swept leading edge
+  ctx.lineTo(-11.8, -2.9);
+  ctx.quadraticCurveTo(2.5, -4.3, 11.4, -5.4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp dark leading-edge trim
+  ctx.strokeStyle = sailEdge;
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(11.7, -5.9);
+  ctx.quadraticCurveTo(2.0, -5.5, -13.3, -3.4);
   ctx.stroke();
 
-  // Aero helmet + visor
-  ctx.fillStyle = '#f5f7fa';
+  // 5. Hang strap from keel to harness
+  ctx.strokeStyle = '#1f252d';
+  ctx.lineWidth = 0.65;
   ctx.beginPath();
-  ctx.ellipse(1.6, 1.9, 1.6, 1.2, -0.15, 0, Math.PI * 2);
+  ctx.moveTo(2.2, -3.3);
+  ctx.lineTo(1.2, 2.5);
+  ctx.stroke();
+
+  // 6. Forward-angled aluminum A-frame downtube & speedbar
+  ctx.strokeStyle = '#d4dce4';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(2.8, -3.5);
+  ctx.lineTo(5.6, 3.2);
+  ctx.stroke();
+
+  // Speedbar / base bar + extension
+  ctx.strokeStyle = '#222831';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(4.8, 3.3);
+  ctx.lineTo(8.0, 3.1);
+  ctx.stroke();
+
+  // 7. Long tapered prone pod harness trailing behind pilot
+  ctx.fillStyle = podColor;
+  ctx.beginPath();
+  ctx.moveTo(-8.5, 4.4);    // Tapered tail of pod
+  ctx.quadraticCurveTo(-2.0, 2.0, 3.8, 1.9);
+  ctx.lineTo(3.6, 3.3);
+  ctx.quadraticCurveTo(-2.5, 4.8, -8.5, 4.4);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#1b263b';
-  ctx.fillRect(2.1, 1.4, 1.0, 0.8);
+
+  // Red/accent stripe on pod
+  ctx.fillStyle = podStripe;
+  ctx.beginPath();
+  ctx.moveTo(-4.8, 3.4);
+  ctx.lineTo(-1.4, 2.9);
+  ctx.lineTo(-1.6, 3.5);
+  ctx.lineTo(-5.0, 3.8);
+  ctx.closePath();
+  ctx.fill();
+
+  // 8. Pilot arms reaching forward to grip the speedbar
+  ctx.strokeStyle = '#2b6cb0';
+  ctx.lineWidth = 0.95;
+  ctx.beginPath();
+  ctx.moveTo(3.2, 2.0);
+  ctx.lineTo(5.6, 3.2);
+  ctx.stroke();
+
+  // 9. Rounded aero helmet above/behind control bar
+  ctx.fillStyle = '#aeb7c2';
+  ctx.beginPath();
+  ctx.arc(4.8, 1.3, 1.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2b303a';
+  ctx.fillRect(5.3, 1.0, 0.9, 0.9);
 }
