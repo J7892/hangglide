@@ -218,11 +218,11 @@ export function getRidgeEffectAt(level, x, y) {
     if (Math.abs(wind) < 1) continue;
 
     const isWindward = (wind > 0 && dx <= 0) || (wind < 0 && dx >= 0);
-    const prox = Math.max(0, 1 - heightAboveSlope / 44);
-    const slopeStrength = 0.4 + 0.6 * (1 - Math.abs(dx) / m.halfW);
+    const prox = Math.max(0, 1 - heightAboveSlope / 46);
+    const slopeStrength = 0.5 + 0.5 * (1 - Math.abs(dx) / m.halfW);
     if (isWindward) {
-      // Updraft (negative vy) on windward slope
-      return -(1.4 + Math.abs(wind) * 0.72) * prox * slopeStrength;
+      // Gentle updraft (negative vy) on windward slope to help clear the ridge
+      return -(2.1 + Math.abs(wind) * 0.95) * prox * slopeStrength;
     }
     // Mild leeward sink (positive vy) on downwind slope
     return (0.9 + Math.abs(wind) * 0.4) * prox * slopeStrength;
