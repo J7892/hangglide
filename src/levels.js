@@ -69,7 +69,7 @@ export const LEVELS = [
     windX: -5,
     stormCount: 6,
     mountainCount: 2,
-    chargeDuration: 1.5,
+    chargeDuration: 1.8,
   },
   {
     id: 3,
@@ -83,7 +83,7 @@ export const LEVELS = [
     windX: 9,
     stormCount: 8,
     mountainCount: 2,
-    chargeDuration: 1.3,
+    chargeDuration: 1.8,
   },
 ];
 
@@ -104,7 +104,7 @@ export function buildLevel(levelIndex, diff = DIFFICULTIES[1]) {
     length: Math.min(4800, baseDef.length + extra * 300),
     stormCount: baseDef.stormCount + Math.min(6, extra),
     mountainCount: Math.min(4, baseDef.mountainCount + Math.floor(extra / 2)),
-    chargeDuration: Math.max(0.95, Number((baseDef.chargeDuration - extra * 0.08).toFixed(2))),
+    chargeDuration: 1.8,
     baseSink: 2.08,
   };
   const rng = Math.random;
