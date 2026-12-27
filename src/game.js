@@ -1473,14 +1473,14 @@ function render() {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, SCREEN_W, SCREEN_H);
 
-  drawBackground(ctx, level, camX);
+  drawBackground(ctx, level, camX, graphicsStyle);
   if (state === 'title' || !varioMode) {
     drawSinkZones(ctx, level.sinkZones, camX, elapsed);
     drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
   }
-  drawTerrain(ctx, level, camX);
+  drawTerrain(ctx, level, camX, graphicsStyle);
   drawDustDevils(ctx, level.dustDevils, camX, elapsed);
-  drawClouds(ctx, level.clouds, camX, elapsed);
+  drawClouds(ctx, level.clouds, camX, elapsed, graphicsStyle);
 
   if (state !== 'title') {
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {

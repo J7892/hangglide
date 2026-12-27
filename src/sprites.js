@@ -1,8 +1,79 @@
 import { C64 } from './palette.js';
 import { CLIFF_X, CLIFF_Y, GROUND_Y, HUD_H, SCREEN_H, SCREEN_W } from './levels.js';
 
-export function drawBackground(ctx, level, camX) {
-  // Sky fill
+export function drawBackground(ctx, level, camX, style = 'modern') {
+  if (style === 'modern') {
+    // 16-bit SNES-style sky gradient + warm desert horizon
+    const skyGrad = ctx.createLinearGradient(0, HUD_H, 0, GROUND_Y);
+    if (level.id === 1) {
+      skyGrad.addColorStop(0, '#1e3c78');
+      skyGrad.addColorStop(0.58, '#4a7ec7');
+      skyGrad.addColorStop(0.86, '#93c4e8');
+      skyGrad.addColorStop(1, '#f4c78e');
+    } else if (level.id === 2) {
+      skyGrad.addColorStop(0, '#232c6b');
+      skyGrad.addColorStop(0.55, '#6a529c');
+      skyGrad.addColorStop(0.85, '#c9788e');
+      skyGrad.addColorStop(1, '#f2b872');
+    } else {
+      skyGrad.addColorStop(0, '#163466');
+      skyGrad.addColorStop(0.55, '#3b7fa8');
+      skyGrad.addColorStop(0.85, '#8ad0c8');
+      skyGrad.addColorStop(1, '#f5d293');
+    }
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, HUD_H, SCREEN_W, SCREEN_H - HUD_H);
+
+    // Far parallax ridge layer (slowest)
+    const farPx = camX * 0.14;
+    ctx.fillStyle = level.id === 2 ? '#594270' : '#5878a8';
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y);
+    for (let sx = -32; sx <= SCREEN_W + 32; sx += 32) {
+      const wx = sx + ((farPx % 32) + 32) % 32;
+      const idx = Math.floor((sx + farPx) / 32);
+      const h = 16 + Math.abs((idx * 19 + 7) % 18);
+      ctx.lineTo(sx - (((farPx % 32) + 32) % 32) + 16, GROUND_Y - h);
+    }
+    ctx.lineTo(SCREEN_W, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid parallax desert mesas & dunes
+    const midPx = camX * 0.28;
+    for (let sx = -56; sx < SCREEN_W + 56; sx += 56) {
+      const worldIdx = Math.floor((sx + midPx) / 56);
+      const offset = -(((midPx % 56) + 56) % 56);
+      const bx = sx + offset + 28;
+      const h = 10 + Math.abs((worldIdx * 13) % 14);
+
+      if (level.scenery === 'mesas') {
+        ctx.fillStyle = '#9c523b';
+        ctx.beginPath();
+        ctx.moveTo(bx - 22, GROUND_Y);
+        ctx.lineTo(bx - 14, GROUND_Y - h);
+        ctx.lineTo(bx + 14, GROUND_Y - h);
+        ctx.lineTo(bx + 22, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sunlit mesa rim
+        ctx.fillStyle = '#c46f4e';
+        ctx.fillRect(bx - 14, GROUND_Y - h, 28, 2);
+      } else {
+        ctx.fillStyle = '#a85a40';
+        ctx.beginPath();
+        ctx.moveTo(bx - 30, GROUND_Y);
+        ctx.quadraticCurveTo(bx - 6, GROUND_Y - h, bx + 4, GROUND_Y - h + 2);
+        ctx.quadraticCurveTo(bx + 18, GROUND_Y - h * 0.4, bx + 30, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    return;
+  }
+
+  // Retro C64 sky & parallax
   ctx.fillStyle = level.skyColor;
   ctx.fillRect(0, HUD_H, SCREEN_W, SCREEN_H - HUD_H);
 
@@ -35,8 +106,115 @@ export function drawBackground(ctx, level, camX) {
   }
 }
 
-export function drawTerrain(ctx, level, camX) {
-  // Flat red desert floor very close to the bottom of the screen
+export function drawTerrain(ctx, level, camX, style = 'modern') {
+  if (style === 'modern') {
+    // 16-bit rich red desert floor with warm gradient & sand ripples
+    const desertGrad = ctx.createLinearGradient(0, GROUND_Y, 0, SCREEN_H);
+    desertGrad.addColorStop(0, '#c45238');
+    desertGrad.addColorStop(0.25, '#9e3b28');
+    desertGrad.addColorStop(1, '#6b2217');
+    ctx.fillStyle = desertGrad;
+    ctx.fillRect(0, GROUND_Y, SCREEN_W, SCREEN_H - GROUND_Y);
+
+    ctx.fillStyle = '#e07a52';
+    ctx.fillRect(0, GROUND_Y, SCREEN_W, 1.5);
+
+    // Subtle scrolling sand ripples
+    ctx.fillStyle = 'rgba(244, 178, 122, 0.35)';
+    const rippleOff = -(((camX % 18) + 18) % 18);
+    for (let x = rippleOff; x < SCREEN_W; x += 18) {
+      ctx.fillRect(x, GROUND_Y + 4, 6, 1);
+      ctx.fillRect(x + 9, GROUND_Y + 8, 5, 1);
+    }
+
+    // 16-bit shaded desert mountains
+    if (level.mountains) {
+      for (const m of level.mountains) {
+        const mx = m.x - camX;
+        if (mx + m.halfW < -10 || mx - m.halfW > SCREEN_W + 10) continue;
+
+        // Shadowed right slope
+        ctx.fillStyle = '#732b1f';
+        ctx.beginPath();
+        ctx.moveTo(mx - m.halfW, GROUND_Y);
+        ctx.lineTo(mx, m.peakY);
+        ctx.lineTo(mx + m.halfW, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sunlit left face
+        ctx.fillStyle = '#bd5437';
+        ctx.beginPath();
+        ctx.moveTo(mx - m.halfW, GROUND_Y);
+        ctx.lineTo(mx, m.peakY);
+        ctx.lineTo(mx - m.halfW * 0.1, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Rocky ridge highlight
+        ctx.fillStyle = '#e3875b';
+        ctx.beginPath();
+        ctx.moveTo(mx - m.halfW * 0.35, GROUND_Y - (GROUND_Y - m.peakY) * 0.65);
+        ctx.lineTo(mx, m.peakY);
+        ctx.lineTo(mx - 2, m.peakY + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 16-bit layered sandstone launch cliff
+    const cliffRight = CLIFF_X - camX;
+    if (cliffRight + 20 > 0) {
+      const cliffLeft = Math.max(0, 0 - camX);
+      const cliffGrad = ctx.createLinearGradient(0, CLIFF_Y, 0, GROUND_Y);
+      cliffGrad.addColorStop(0, '#c46a3b');
+      cliffGrad.addColorStop(0.4, '#8f4426');
+      cliffGrad.addColorStop(1, '#5e2816');
+      ctx.fillStyle = cliffGrad;
+      ctx.beginPath();
+      ctx.moveTo(cliffLeft, GROUND_Y);
+      ctx.lineTo(cliffLeft, CLIFF_Y);
+      ctx.lineTo(cliffRight, CLIFF_Y);
+      ctx.lineTo(cliffRight + 16, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Sandstone strata lines & sunlit rim
+      ctx.fillStyle = '#e89d68';
+      ctx.fillRect(cliffLeft, CLIFF_Y, Math.max(0, cliffRight - cliffLeft), 2);
+      ctx.fillStyle = 'rgba(232, 157, 104, 0.3)';
+      ctx.fillRect(cliffLeft, CLIFF_Y + 18, Math.max(0, cliffRight - cliffLeft + 3), 1.5);
+      ctx.fillRect(cliffLeft, CLIFF_Y + 40, Math.max(0, cliffRight - cliffLeft + 7), 1.5);
+    }
+
+    // Finish Pylon & Turn Pylon
+    const fx = level.finishX - camX;
+    if (fx > -20 && fx < SCREEN_W + 20) {
+      ctx.fillStyle = '#e6edf5';
+      ctx.fillRect(fx - 1, GROUND_Y - 38, 2, 38);
+      ctx.fillStyle = '#48c774';
+      ctx.fillRect(fx + 1, GROUND_Y - 38, 8, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(fx + 3, GROUND_Y - 36, 3, 2);
+    }
+
+    const px = level.pylonX - camX;
+    if (px < SCREEN_W + 20 && px > -20) {
+      const gy = level.goalY;
+      for (let y = gy - 44; y < gy; y += 6) {
+        ctx.fillStyle = ((y / 6) | 0) % 2 === 0 ? '#f5f7fa' : '#f2c94c';
+        ctx.fillRect(px - 2, y, 4, 6);
+      }
+      const wDir = level.windX >= 0 ? 1 : -1;
+      ctx.fillStyle = '#f2c94c';
+      ctx.fillRect(wDir > 0 ? px + 2 : px - 10, gy - 44, 10, 5);
+      ctx.fillStyle = '#e6392f';
+      ctx.fillRect(wDir > 0 ? px + 6 : px - 6, gy - 44, 4, 5);
+    }
+    return;
+  }
+
+  // Retro C64 flat red desert floor
   ctx.fillStyle = C64.RED;
   ctx.fillRect(0, GROUND_Y, SCREEN_W, SCREEN_H - GROUND_Y);
 
@@ -179,10 +357,72 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
   }
 }
 
-export function drawClouds(ctx, clouds, camX, time) {
+export function drawClouds(ctx, clouds, camX, time, style = 'modern') {
   for (const cloud of clouds) {
-    const cx = Math.round(cloud.x - camX);
-    if (cx + cloud.width < -20 || cx - cloud.width > SCREEN_W + 20) continue;
+    const cx = style === 'modern' ? cloud.x - camX : Math.round(cloud.x - camX);
+    if (cx + cloud.width < -24 || cx - cloud.width > SCREEN_W + 24) continue;
+
+    if (style === 'modern') {
+      const w = cloud.width;
+      const h = cloud.height;
+      const y = cloud.y;
+
+      let topCol = '#ffffff';
+      let midCol = '#e6eef8';
+      let baseCol = '#a6bbd6';
+
+      if (cloud.isStorm) {
+        if (cloud.darkness >= 0.72) {
+          topCol = '#3b4252';
+          midCol = '#242936';
+          baseCol = '#141720';
+        } else if (cloud.darkness >= 0.45) {
+          topCol = '#7b8799';
+          midCol = '#525c6e';
+          baseCol = '#343b48';
+        } else if (cloud.darkness >= 0.22) {
+          topCol = '#c8d1de';
+          midCol = '#9aa6b8';
+          baseCol = '#6f7c8f';
+        }
+      }
+
+      // 16-bit layered cumulus puffs
+      ctx.fillStyle = baseCol;
+      ctx.beginPath();
+      ctx.ellipse(cx, y + 3, w * 0.48, h * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = midCol;
+      ctx.beginPath();
+      ctx.arc(cx - w * 0.24, y + 1, h * 0.42, 0, Math.PI * 2);
+      ctx.arc(cx + w * 0.22, y + 1.5, h * 0.38, 0, Math.PI * 2);
+      ctx.arc(cx, y - 1.5, h * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = topCol;
+      ctx.beginPath();
+      ctx.arc(cx - w * 0.2, y - 0.5, h * 0.32, 0, Math.PI * 2);
+      ctx.arc(cx + w * 0.16, y, h * 0.28, 0, Math.PI * 2);
+      ctx.arc(cx - w * 0.02, y - 2.8, h * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (cloud.isStorm && cloud.darkness >= 0.72) {
+        if (cloud.preStrike) {
+          for (let k = 0; k < 3; k++) {
+            ctx.fillStyle = (Math.floor(time * 28) + k) % 2 === 0 ? '#ffe066' : '#66e0ff';
+            const sx = cx + Math.sin(time * 31 + k * 2.1) * (w * 0.35);
+            const sy = y + h * 0.45 + (k % 2) * 3;
+            ctx.fillRect(sx, sy, 2, 4);
+          }
+        } else if (Math.floor(time * 12 + cloud.phase * 5) % 2 === 0) {
+          ctx.fillStyle = '#ffe066';
+          const sx = cx + Math.sin(time * 19 + cloud.phase) * (w * 0.28);
+          ctx.fillRect(sx, y + h * 0.45, 1.8, 3);
+        }
+      }
+      continue;
+    }
 
     let bodyColor = C64.WHITE;
     let shadeColor = C64.LIGHT_GREY;
