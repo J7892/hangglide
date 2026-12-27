@@ -134,6 +134,7 @@ let turnPlayer = 1;
 let p1TurnTime = null;
 let p2TurnTime = null;
 let matchWinnerText = '';
+let raceWinner = 0; // 0: none yet, 1: P1, 2: P2
 
 function createRacer(offsetX = -2) {
   return {
@@ -302,6 +303,7 @@ function resetAllRacers() {
   resetRacer(racer2, -8);
   p1Keys.left = p1Keys.right = p1Keys.up = p1Keys.down = false;
   p2Keys.left = p2Keys.right = p2Keys.up = p2Keys.down = false;
+  raceWinner = 0;
   camX = 0;
   physicsAcc = 0;
   varioBeepTimer = 0;
@@ -1270,15 +1272,33 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       sidAudio.playThermalLift(4);
       showBanner(`${label} ROUNDED PYLON!`, 2.0);
     } else if (racer.leg === 'back' && racer.x <= level.finishX + 6) {
+      racer.leg = 'landing';
       racer.finished = true;
       racer.finishTime = elapsedTime;
-      return 'finished';
+      sidAudio.playGoalFanfare();
+      return 'crossed_finish';
     }
 
     const terrainY = sampleTerrainHeight(racer.x, level.mountains);
     if (racer.y + 5 >= terrainY) {
+      // Allow safe landing on the flat top of the launch cliff (when approaching from above, not stalled)
+      const onFlatCliffTop =
+        racer.x <= CLIFF_X - 2 &&
+        terrainY === CLIFF_Y &&
+        racer.y - racer.vy * dt <= CLIFF_Y - 1 &&
+        racer.stallTimer <= 0;
+
+      if (onFlatCliffTop) {
+        racer.y = CLIFF_Y - 5;
+        racer.vx = 0;
+        racer.vy = 0;
+        racer.state = 'landed';
+        racer.endReason = 'LANDED ON LAUNCH CLIFF!';
+        return 'landed';
+      }
+
       if (terrainY < GROUND_Y - 1 || racer.stallTimer > 0) {
-        // Hit a mountain/cliff or hit the ground while stalled -> crash!
+        // Hit a mountain/cliff face or hit the ground while stalled -> crash!
         racer.y = terrainY - 2;
         racer.vx = 0;
         racer.vy = 0;
@@ -1294,6 +1314,9 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
         sidAudio.playCrash();
         return 'ok';
       }
+      racer.y = GROUND_Y - 5;
+      racer.vx = 0;
+      racer.vy = 0;
       racer.state = 'landed';
       racer.endReason = 'SANK OUT - SAFE LANDING';
       return 'landed';
@@ -1358,22 +1381,35 @@ function continueAfterSummary() {
 
 function handleFinishOrCrash(p1Status, p2Status) {
   if (gameMode === '2p_sim' || gameMode === 'net_2p') {
-    if (p1Status === 'finished' || p2Status === 'finished' || glider.finished || racer2.finished) {
-      matchWinnerText =
-        p1Status === 'finished' || glider.finished ? 'PLAYER 1 WINS!' : 'PLAYER 2 WINS!';
+    if (!raceWinner) {
+      if (p1Status === 'crossed_finish' || glider.finished) {
+        raceWinner = 1;
+        matchWinnerText = 'PLAYER 1 WINS!';
+        showBanner('P1 FINISHED! LAND ON GROUND OR CLIFF', 3.5);
+        announce('Player 1 crossed finish! Land on the ground or launch cliff.');
+      } else if (p2Status === 'crossed_finish' || racer2.finished) {
+        raceWinner = 2;
+        matchWinnerText = 'PLAYER 2 WINS!';
+        showBanner('P2 FINISHED! LAND ON GROUND OR CLIFF', 3.5);
+        announce('Player 2 crossed finish! Land on the ground or launch cliff.');
+      }
+    }
+
+    const p1Done = glider.state === 'crashed' || glider.state === 'landed';
+    const p2Done = racer2.state === 'crashed' || racer2.state === 'landed';
+
+    if (raceWinner && ((raceWinner === 1 && p1Done) || (raceWinner === 2 && p2Done))) {
       if (gameMode === 'net_2p' && netManager.role === 'host') {
         netManager.send({ t: 'win', winner: matchWinnerText });
       }
-      sidAudio.playGoalFanfare();
       state = 'level_clear';
       stateTimer = 0;
       return;
     }
-    const p1Done = glider.state === 'crashed' || glider.state === 'landed';
-    const p2Done = racer2.state === 'crashed' || racer2.state === 'landed';
+
     if (p1Status === 'landed' || p2Status === 'landed') sidAudio.playTurn();
 
-    if (p1Done && p2Done) {
+    if (p1Done && p2Done && !raceWinner) {
       summaryTitle = 'FLIGHT OVER';
       summaryColor = C64.YELLOW;
       summaryReason = `P1:${glider.state.toUpperCase()}  P2:${racer2.state.toUpperCase()}`;
@@ -1392,17 +1428,23 @@ function handleFinishOrCrash(p1Status, p2Status) {
   }
 
   if (gameMode === '2p_turn') {
-    if (p1Status === 'finished' || p1Status === 'crashed' || p1Status === 'landed') {
-      if (p1Status === 'finished') sidAudio.playGoalFanfare();
-      else if (p1Status === 'landed') sidAudio.playTurn();
+    if (p1Status === 'crossed_finish') {
+      showBanner(`P${turnPlayer} FINISHED! NOW LAND SAFELY`, 3.5);
+      announce(`Player ${turnPlayer} finished in ${formatTime(glider.finishTime)}! Land on the desert or cliff.`);
+      return;
+    }
+    if (p1Status === 'crashed' || p1Status === 'landed') {
+      if (p1Status === 'landed') sidAudio.playTurn();
 
       if (turnPlayer === 1) {
-        p1TurnTime = p1Status === 'finished' ? elapsedTime : null;
-        summaryReason = p1Status === 'finished' ? 'COURSE COMPLETED!' : glider.endReason;
+        p1TurnTime = glider.finished ? glider.finishTime : null;
+        summaryReason = glider.finished
+          ? (p1Status === 'landed' ? 'COURSE COMPLETED!' : `${glider.endReason} (TIME KEPT)`)
+          : glider.endReason;
         state = 'turn_handoff';
         announce(`Player 1 ${p1TurnTime != null ? `finished in ${formatTime(p1TurnTime)}` : glider.endReason}. Player 2 press Space.`);
       } else {
-        p2TurnTime = p1Status === 'finished' ? elapsedTime : null;
+        p2TurnTime = glider.finished ? glider.finishTime : null;
         if (p1TurnTime == null && p2TurnTime == null) matchWinnerText = 'NO FINISHER!';
         else if (p2TurnTime == null) matchWinnerText = 'PLAYER 1 WINS!';
         else if (p1TurnTime == null) matchWinnerText = 'PLAYER 2 WINS!';
@@ -1417,28 +1459,36 @@ function handleFinishOrCrash(p1Status, p2Status) {
   }
 
   // 1P Elapsed Time mode
-  if (p1Status === 'finished') {
-    const altBonus = Math.max(0, Math.round((GROUND_Y - glider.y) * 4));
-    score += 500 + altBonus;
-    saveHighScore();
-    sidAudio.playGoalFanfare();
-    state = 'level_clear';
-    stateTimer = 0;
-    announce(`Course ${level.id} complete! Elapsed Time ${formatTime(elapsedTime)}.`);
-  } else if (p1Status === 'crashed' || p1Status === 'landed') {
-    if (p1Status === 'crashed') {
-      summaryTitle = 'CRASHED!';
-      summaryColor = C64.LIGHT_RED;
+  if (p1Status === 'crossed_finish') {
+    showBanner('FINISH! LAND ON GROUND OR CLIFF', 4.0);
+    announce(`Finish crossed in ${formatTime(glider.finishTime)}! Now land on the ground or launch cliff.`);
+    return;
+  }
+
+  if (p1Status === 'crashed' || p1Status === 'landed') {
+    if (glider.finished) {
+      // Finished the race: post-finish crash does NOT cost a glider!
+      if (p1Status === 'landed') sidAudio.playTurn();
+      summaryReason =
+        p1Status === 'landed' ? glider.endReason : `${glider.endReason} (NO GLD LOST)`;
+      state = 'level_clear';
+      stateTimer = 0;
+      announce(`Course ${level.id} complete! Elapsed Time ${formatTime(glider.finishTime)}.`);
     } else {
-      sidAudio.playTurn();
-      summaryTitle = 'LANDED';
-      summaryColor = C64.YELLOW;
+      if (p1Status === 'crashed') {
+        summaryTitle = 'CRASHED!';
+        summaryColor = C64.LIGHT_RED;
+      } else {
+        sidAudio.playTurn();
+        summaryTitle = 'LANDED';
+        summaryColor = C64.YELLOW;
+      }
+      summaryReason = glider.endReason;
+      lives -= 1;
+      saveHighScore();
+      state = 'flight_summary';
+      announce(`${summaryTitle} ${summaryReason}. Elapsed Time ${formatTime(elapsedTime)}.`);
     }
-    summaryReason = glider.endReason;
-    lives -= 1;
-    saveHighScore();
-    state = 'flight_summary';
-    announce(`${summaryTitle} ${summaryReason}. Elapsed Time ${formatTime(elapsedTime)}.`);
   }
 }
 
@@ -1467,7 +1517,12 @@ function updatePlaying(dt) {
 
   if (glider.state === 'ready' && (!isGuestNet || racer2.state === 'ready')) return;
 
-  elapsedTime += dt;
+  const timerStopped =
+    ((gameMode === '1p_time' || gameMode === '2p_turn') && glider.finished) ||
+    ((gameMode === '2p_sim' || gameMode === 'net_2p') && raceWinner > 0);
+  if (!timerStopped) {
+    elapsedTime += dt;
+  }
 
   let p1Status = 'ok';
   let p2Status = 'ok';
@@ -1604,9 +1659,9 @@ function drawHud() {
   const groundspeedVal = hudRacer.state === 'flying' ? Math.round(Math.abs(hudRacer.vx)) : 0;
 
   if (gameMode === '2p_sim' || gameMode === 'net_2p') {
-    drawPixelText(ctx, `P1:${glider.leg === 'out' ? 'O' : 'B'} P2:${racer2.leg === 'out' ? 'O' : 'B'}`, 4, 4, C64.YELLOW, 1);
+    drawPixelText(ctx, `P1:${glider.leg === 'out' ? 'O' : glider.leg === 'back' ? 'B' : 'L'} P2:${racer2.leg === 'out' ? 'O' : racer2.leg === 'back' ? 'B' : 'L'}`, 4, 4, C64.YELLOW, 1);
   } else if (gameMode === '2p_turn') {
-    drawPixelText(ctx, `P${turnPlayer}:${glider.leg === 'out' ? 'OUT' : 'BCK'}`, 4, 4, C64.YELLOW, 1);
+    drawPixelText(ctx, `P${turnPlayer}:${glider.leg === 'out' ? 'OUT' : glider.leg === 'back' ? 'BCK' : 'LND'}`, 4, 4, C64.YELLOW, 1);
   } else {
     drawPixelText(ctx, `GLD:${lives}`, 4, 4, C64.LIGHT_GREEN, 1);
   }
@@ -1661,7 +1716,9 @@ function drawHud() {
 
   const legProgress = hudRacer.leg === 'out'
     ? Math.max(0, Math.min(1, (hudRacer.x - CLIFF_X) / (level.pylonX - CLIFF_X))) * 0.5
-    : 0.5 + Math.max(0, Math.min(1, (level.pylonX - hudRacer.x) / (level.pylonX - level.finishX))) * 0.5;
+    : hudRacer.leg === 'back'
+      ? 0.5 + Math.max(0, Math.min(1, (level.pylonX - hudRacer.x) / (level.pylonX - level.finishX))) * 0.5
+      : 1.0;
 
   ctx.fillStyle = C64.DARK_GREY;
   ctx.fillRect(6, 14, SCREEN_W - 12, 4);
@@ -1757,6 +1814,8 @@ function render() {
     drawPixelText(ctx, readyLabel, SCREEN_W / 2, 74, blink ? C64.YELLOW : C64.WHITE, 1, 'center', C64.BLACK);
   } else if (state === 'playing' && bannerTimer > 0) {
     drawPixelText(ctx, bannerMsg, SCREEN_W / 2, 60, C64.YELLOW, 1, 'center', C64.BLACK);
+  } else if (state === 'playing' && glider.leg === 'landing' && glider.state === 'flying') {
+    drawPixelText(ctx, 'TIME STOPPED! LAND ON GROUND OR CLIFF', SCREEN_W / 2, 60, C64.LIGHT_GREEN, 1, 'center', C64.BLACK);
   }
 
   if (state === 'title') {
@@ -1861,7 +1920,8 @@ function render() {
         C64.LIGHT_GREEN
       );
     } else {
-      const resText = `ELAPSED TIME: ${formatTime(elapsedTime)}`;
+      const resText = `ELAPSED TIME: ${formatTime(glider.finishTime ?? elapsedTime)}`;
+      const landingNote = summaryReason || 'SAFE LANDING!';
       const nextMsg =
         !endlessMode && levelIndex + 1 >= LEVELS.length
           ? 'FINISHING 3-RACE SERIES...'
@@ -1870,6 +1930,7 @@ function render() {
         `COURSE ${level.id} CLEAR!`,
         [
           { text: resText, color: C64.LIGHT_GREEN },
+          { text: landingNote, color: C64.WHITE },
           { text: nextMsg, color: C64.CYAN },
         ],
         C64.LIGHT_GREEN
