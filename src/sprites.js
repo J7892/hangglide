@@ -26,14 +26,15 @@ export function drawBackground(ctx, level, camX, style = 'modern') {
 
     // Far parallax ridge layer (slowest)
     const farPx = camX * 0.14;
+    const farOff = ((farPx % 32) + 32) % 32;
+    const farBaseIdx = Math.floor(farPx / 32);
     ctx.fillStyle = level.id === 2 ? '#594270' : '#5878a8';
     ctx.beginPath();
     ctx.moveTo(0, GROUND_Y);
-    for (let sx = -32; sx <= SCREEN_W + 32; sx += 32) {
-      const wx = sx + ((farPx % 32) + 32) % 32;
-      const idx = Math.floor((sx + farPx) / 32);
+    for (let k = -1; k <= Math.ceil(SCREEN_W / 32) + 1; k++) {
+      const idx = farBaseIdx + k;
       const h = 16 + Math.abs((idx * 19 + 7) % 18);
-      ctx.lineTo(sx - (((farPx % 32) + 32) % 32) + 16, GROUND_Y - h);
+      ctx.lineTo(k * 32 - farOff + 16, GROUND_Y - h);
     }
     ctx.lineTo(SCREEN_W, GROUND_Y);
     ctx.closePath();
@@ -341,9 +342,9 @@ export function drawTerrain(ctx, level, camX, style = 'modern') {
   }
 }
 
-export function drawSinkZones(ctx, sinkZones, camX, time) {
+export function drawSinkZones(ctx, sinkZones, camX, time, style = 'modern') {
   for (const sz of sinkZones) {
-    const sx = Math.round(sz.x - camX);
+    const sx = style === 'modern' ? sz.x - camX : Math.round(sz.x - camX);
     if (sx + sz.width < -10 || sx > SCREEN_W + 10) continue;
 
     ctx.fillStyle = C64.PURPLE;
@@ -351,25 +352,27 @@ export function drawSinkZones(ctx, sinkZones, camX, time) {
       const baseX = sx + 8 + strand * (sz.width - 16);
       for (let y = sz.topY; y < sz.bottomY; y += 6) {
         // Downward-moving squiggles for sink
-        const wave = Math.round(Math.sin((y * 0.16) - time * 5.0 + sz.phase + strand * 2) * 2);
-        ctx.fillRect(baseX + wave, y, 2, 3);
+        const wave = Math.sin((y * 0.16) - time * 5.0 + sz.phase + strand * 2) * 2;
+        const px = style === 'modern' ? baseX + wave : Math.round(baseX + wave);
+        ctx.fillRect(px, y, 2, 3);
       }
     }
   }
 }
 
-export function drawDustDevils(ctx, dustDevils, camX, time) {
+export function drawDustDevils(ctx, dustDevils, camX, time, style = 'modern') {
   for (const dd of dustDevils) {
-    const dx = Math.round(dd.x - camX);
+    const dx = style === 'modern' ? dd.x - camX : Math.round(dd.x - camX);
     if (dx < -16 || dx > SCREEN_W + 16) continue;
 
     const h = dd.height;
     for (let row = 0; row < h; row += 3) {
       const t = row / h;
       const halfW = Math.max(2, Math.round(2 + t * 8));
-      const wobble = Math.round(Math.sin(time * 14 + row * 0.35 + dd.phase) * 2);
+      const wobble = Math.sin(time * 14 + row * 0.35 + dd.phase) * 2;
+      const px = style === 'modern' ? dx - halfW + wobble : Math.round(dx - halfW + wobble);
       ctx.fillStyle = row % 6 === 0 ? C64.YELLOW : C64.ORANGE;
-      ctx.fillRect(dx - halfW + wobble, GROUND_Y - row - 2, halfW * 2, 2);
+      ctx.fillRect(px, GROUND_Y - row - 2, halfW * 2, 2);
     }
   }
 }
@@ -389,15 +392,15 @@ export function drawRidgeWisps(ctx, level, camX, time, getWindFn) {
       const slopeY = GROUND_Y - (GROUND_Y - m.peakY) * (1 - frac);
       const liftOff = ((time * 18 + i * 9) % 24);
       const wy = slopeY - 4 - liftOff;
-      ctx.fillRect(Math.round(wx), Math.round(wy), 1.5, 3);
+      ctx.fillRect(wx, wy, 1.5, 3);
     }
   }
 }
 
-export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
+export function drawThermals(ctx, thermals, camX, time, playerInThermal, style = 'modern') {
   for (const th of thermals) {
     if (!th.visible) continue;
-    const sx = Math.round(th.x - camX);
+    const sx = style === 'modern' ? th.x - camX : Math.round(th.x - camX);
     if (sx + th.width < -10 || sx > SCREEN_W + 10) continue;
 
     // Grow from bottom up as it fades in
@@ -414,8 +417,9 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
 
       const dotSize = isCore ? 2.4 : 1.6;
       for (let y = th.bottomY; y > growTop; y -= 4) {
-        const wave = Math.round(Math.sin((y * 0.14) + time * 5.5 + th.phase + strand * 1.7) * (isCore ? 2 : 3));
-        ctx.fillRect(baseX + wave, y, dotSize, 2);
+        const wave = Math.sin((y * 0.14) + time * 5.5 + th.phase + strand * 1.7) * (isCore ? 2 : 3);
+        const px = style === 'modern' ? baseX + wave : Math.round(baseX + wave);
+        ctx.fillRect(px, y, dotSize, 2);
       }
     }
   }

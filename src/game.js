@@ -305,7 +305,6 @@ function resetAllRacers() {
   p2Keys.left = p2Keys.right = p2Keys.up = p2Keys.down = false;
   raceWinner = 0;
   camX = 0;
-  physicsAcc = 0;
   varioBeepTimer = 0;
   activeBolt = null;
   lightningFlash = 0;
@@ -1762,14 +1761,14 @@ function render() {
 
   drawBackground(ctx, level, camX, graphicsStyle);
   if (state === 'title' || !varioMode) {
-    drawSinkZones(ctx, level.sinkZones, camX, elapsed);
-    drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
+    drawSinkZones(ctx, level.sinkZones, camX, elapsed, graphicsStyle);
+    drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal, graphicsStyle);
   }
   drawTerrain(ctx, level, camX, graphicsStyle);
   if (state === 'title' || !varioMode) {
     drawRidgeWisps(ctx, level, camX, elapsed, getWindAt);
   }
-  drawDustDevils(ctx, level.dustDevils, camX, elapsed);
+  drawDustDevils(ctx, level.dustDevils, camX, elapsed, graphicsStyle);
   drawClouds(ctx, level.clouds, camX, elapsed, graphicsStyle);
 
   if (state !== 'title') {
@@ -1957,8 +1956,7 @@ function render() {
   }
 }
 
-const FIXED_DT = 1 / 60;
-let physicsAcc = 0;
+const MAX_SUB_DT = 1 / 120;
 let lastTime = performance.now();
 function loop(now) {
   const dt = Math.min(0.15, (now - lastTime) / 1000);
@@ -1971,14 +1969,12 @@ function loop(now) {
   } else if (state === 'playing') {
     sidAudio.stopTitleMusic();
     elapsed += dt;
-    physicsAcc += dt;
-    while (physicsAcc >= FIXED_DT) {
-      updatePlaying(FIXED_DT);
-      physicsAcc -= FIXED_DT;
-      if (state !== 'playing') {
-        physicsAcc = 0;
-        break;
-      }
+    // Step every display refresh evenly (smooth on 60Hz, 120Hz, 144Hz, 240Hz+)
+    const steps = Math.max(1, Math.ceil(dt / MAX_SUB_DT));
+    const subDt = dt / steps;
+    for (let s = 0; s < steps; s++) {
+      updatePlaying(subDt);
+      if (state !== 'playing') break;
     }
   } else if (state === 'level_clear' && gameMode !== '2p_turn') {
     elapsed += dt;
