@@ -73,6 +73,7 @@ const p2Keys = { left: false, right: false, up: false, down: false };
 
 let state = 'title'; // 'title' | 'playing' | 'paused' | 'turn_handoff' | 'flight_summary' | 'level_clear' | 'game_over' | 'victory'
 let selectedModeIdx = 0;
+let menuFocusIdx = 0; // 0..modes.length-1 = modes, +0 = VARIO, +1 = DIFFICULTY, +2 = SERIES
 let selectedDiffIdx = 1; // 0: EASY, 1: MEDIUM, 2: HARD
 let gameMode = ALL_GAME_MODES[0].id;
 let varioMode = false;
@@ -514,6 +515,26 @@ function turnRacer(racer, newFacing, isP1 = true) {
   }
 }
 
+function cycleMenuSetting(rowIdx, dir = 1) {
+  const modes = getAvailableModes();
+  if (rowIdx === modes.length) {
+    varioMode = !varioMode;
+    sidAudio.playTurn();
+    return true;
+  }
+  if (rowIdx === modes.length + 1) {
+    selectedDiffIdx = (selectedDiffIdx + dir + DIFFICULTIES.length) % DIFFICULTIES.length;
+    sidAudio.playTurn();
+    return true;
+  }
+  if (rowIdx === modes.length + 2) {
+    endlessMode = !endlessMode;
+    sidAudio.playTurn();
+    return true;
+  }
+  return false;
+}
+
 window.addEventListener('keydown', (e) => {
   if (netDialog && netDialog.open) return;
 
@@ -523,22 +544,34 @@ window.addEventListener('keydown', (e) => {
 
   if (state === 'title') {
     const modes = getAvailableModes();
+    const totalRows = modes.length + 3; // modes + VARIO + DIFFICULTY + SERIES
     if (e.key === 'ArrowUp') {
-      selectedModeIdx = (selectedModeIdx - 1 + modes.length) % modes.length;
+      menuFocusIdx = (menuFocusIdx - 1 + totalRows) % totalRows;
+      if (menuFocusIdx < modes.length) selectedModeIdx = menuFocusIdx;
       sidAudio.playTurn();
       return;
     }
     if (e.key === 'ArrowDown') {
-      selectedModeIdx = (selectedModeIdx + 1) % modes.length;
+      menuFocusIdx = (menuFocusIdx + 1) % totalRows;
+      if (menuFocusIdx < modes.length) selectedModeIdx = menuFocusIdx;
       sidAudio.playTurn();
       return;
     }
     if (e.key >= '1' && e.key <= String(modes.length)) {
       selectedModeIdx = Number(e.key) - 1;
+      menuFocusIdx = selectedModeIdx;
       sidAudio.playTurn();
       return;
     }
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'v' || e.key === 'V') {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const dir = e.key === 'ArrowRight' ? 1 : -1;
+      if (!cycleMenuSetting(menuFocusIdx, dir)) {
+        // Fallback if still on a mode row: allow V/D/E or move down to settings
+        return;
+      }
+      return;
+    }
+    if (e.key === 'v' || e.key === 'V') {
       varioMode = !varioMode;
       sidAudio.playTurn();
       return;
@@ -587,6 +620,10 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.key === ' ' || e.key === 'Enter') {
+    if (state === 'title' && menuFocusIdx >= getAvailableModes().length) {
+      cycleMenuSetting(menuFocusIdx, 1);
+      return;
+    }
     if (
       state === 'title' ||
       state === 'game_over' ||
@@ -648,10 +685,11 @@ canvas.addEventListener('click', (e) => {
       for (let i = 0; i < modes.length; i++) {
         const rowY = boxY + 33 + i * 12;
         if (cy >= rowY - 3 && cy <= rowY + 9) {
-          if (selectedModeIdx === i) {
+          if (selectedModeIdx === i && menuFocusIdx === i) {
             startNewGame();
           } else {
             selectedModeIdx = i;
+            menuFocusIdx = i;
             sidAudio.playTurn();
           }
           canvas.focus();
@@ -660,22 +698,22 @@ canvas.addEventListener('click', (e) => {
       }
       const varioRowY = boxY + 33 + modes.length * 12;
       if (cy >= varioRowY - 3 && cy <= varioRowY + 9) {
-        varioMode = !varioMode;
-        sidAudio.playTurn();
+        menuFocusIdx = modes.length;
+        cycleMenuSetting(menuFocusIdx, 1);
         canvas.focus();
         return;
       }
       const diffRowY = boxY + 33 + (modes.length + 1) * 12;
       if (cy >= diffRowY - 3 && cy <= diffRowY + 9) {
-        selectedDiffIdx = (selectedDiffIdx + 1) % DIFFICULTIES.length;
-        sidAudio.playTurn();
+        menuFocusIdx = modes.length + 1;
+        cycleMenuSetting(menuFocusIdx, 1);
         canvas.focus();
         return;
       }
       const seriesRowY = boxY + 33 + (modes.length + 2) * 12;
       if (cy >= seriesRowY - 3 && cy <= seriesRowY + 9) {
-        endlessMode = !endlessMode;
-        sidAudio.playTurn();
+        menuFocusIdx = modes.length + 2;
+        cycleMenuSetting(menuFocusIdx, 1);
       }
     }
   }
@@ -696,6 +734,10 @@ function handleActionTrigger() {
     state === 'victory' ||
     (state === 'level_clear' && gameMode === '2p_turn')
   ) {
+    if (state === 'title' && menuFocusIdx >= getAvailableModes().length) {
+      cycleMenuSetting(menuFocusIdx, 1);
+      return;
+    }
     startNewGame();
   } else if (state === 'paused') {
     togglePause();
@@ -728,8 +770,7 @@ bindTouchHold(
   touchLeft,
   () => {
     if (state === 'title') {
-      varioMode = !varioMode;
-      sidAudio.playTurn();
+      cycleMenuSetting(menuFocusIdx, -1);
       return;
     }
     const lr = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
@@ -745,8 +786,7 @@ bindTouchHold(
   touchRight,
   () => {
     if (state === 'title') {
-      varioMode = !varioMode;
-      sidAudio.playTurn();
+      cycleMenuSetting(menuFocusIdx, 1);
       return;
     }
     const lr = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
@@ -763,7 +803,9 @@ bindTouchHold(
   () => {
     if (state === 'title') {
       const modes = getAvailableModes();
-      selectedModeIdx = (selectedModeIdx - 1 + modes.length) % modes.length;
+      const totalRows = modes.length + 3;
+      menuFocusIdx = (menuFocusIdx - 1 + totalRows) % totalRows;
+      if (menuFocusIdx < modes.length) selectedModeIdx = menuFocusIdx;
       sidAudio.playTurn();
       return;
     }
@@ -779,7 +821,9 @@ bindTouchHold(
   () => {
     if (state === 'title') {
       const modes = getAvailableModes();
-      selectedModeIdx = (selectedModeIdx + 1) % modes.length;
+      const totalRows = modes.length + 3;
+      menuFocusIdx = (menuFocusIdx + 1) % totalRows;
+      if (menuFocusIdx < modes.length) selectedModeIdx = menuFocusIdx;
       sidAudio.playTurn();
       return;
     }
@@ -1622,30 +1666,46 @@ function render() {
 
   if (state === 'title') {
     const modes = getAvailableModes();
-    const activeIdx = selectedModeIdx % modes.length;
+    const totalRows = modes.length + 3;
+    const focusIdx = menuFocusIdx % totalRows;
+    const activeModeIdx = selectedModeIdx % modes.length;
     const diff = getDifficulty();
     const diffColor =
       diff.id === 'easy' ? C64.LIGHT_GREEN : diff.id === 'hard' ? C64.LIGHT_RED : C64.YELLOW;
-    const lines = modes.map((m, idx) => ({
-      text: idx === activeIdx ? `> ${m.label} <` : `  ${m.label}  `,
-      color: idx === activeIdx ? C64.LIGHT_GREEN : C64.LIGHT_GREY,
-    }));
-    lines.push({
-      text: `VARIO MODE: ${varioMode ? 'ON (AUDIO ONLY)' : 'OFF'}`,
-      color: varioMode ? C64.LIGHT_RED : C64.YELLOW,
+
+    const lines = modes.map((m, idx) => {
+      const isFocused = idx === focusIdx;
+      const isActive = idx === activeModeIdx;
+      const prefix = isFocused ? '> ' : '  ';
+      const suffix = isFocused ? ' <' : '  ';
+      return {
+        text: `${prefix}${m.label}${suffix}`,
+        color: isFocused ? C64.LIGHT_GREEN : isActive ? C64.WHITE : C64.LIGHT_GREY,
+      };
     });
+
+    const varioFocused = focusIdx === modes.length;
     lines.push({
-      text: `DIFFICULTY: ${diff.label}`,
-      color: diffColor,
+      text: `${varioFocused ? '> ' : '  '}VARIO MODE: ${varioMode ? 'ON' : 'OFF'}${varioFocused ? ' <' : '  '}`,
+      color: varioFocused ? C64.LIGHT_GREEN : varioMode ? C64.LIGHT_RED : C64.YELLOW,
     });
+
+    const diffFocused = focusIdx === modes.length + 1;
     lines.push({
-      text: `SERIES: ${endlessMode ? 'ENDLESS' : '3-RACE'}`,
-      color: endlessMode ? C64.CYAN : C64.LIGHT_GREEN,
+      text: `${diffFocused ? '> ' : '  '}DIFFICULTY: ${diff.label}${diffFocused ? ' <' : '  '}`,
+      color: diffFocused ? C64.LIGHT_GREEN : diffColor,
     });
+
+    const seriesFocused = focusIdx === modes.length + 2;
+    lines.push({
+      text: `${seriesFocused ? '> ' : '  '}SERIES: ${endlessMode ? 'ENDLESS' : '3-RACE'}${seriesFocused ? ' <' : '  '}`,
+      color: seriesFocused ? C64.LIGHT_GREEN : endlessMode ? C64.CYAN : C64.LIGHT_GREY,
+    });
+
     if (isMobileDevice()) {
       lines.push({ text: 'TAP LINE: SET   GO: START', color: C64.CYAN });
     } else {
-      lines.push({ text: 'V:VARIO  D:DIFF  E:SERIES', color: C64.CYAN });
+      lines.push({ text: 'UP/DN: ROW  L/R: CHANGE', color: C64.CYAN });
       lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
     }
     drawOverlayBox('HANG GLIDER', lines, C64.YELLOW);
