@@ -471,6 +471,7 @@ function returnToMenu() {
   state = 'title';
   level = buildLevel(0, getDifficulty());
   camX = 0;
+  sidAudio.startTitleMusic();
   announce('Main menu. Select a game mode.');
   canvas.focus();
 }
@@ -480,6 +481,9 @@ function toggleMute() {
   sidAudio.setMuted(nextMuted);
   btnSound.setAttribute('aria-pressed', String(nextMuted));
   btnSound.textContent = nextMuted ? 'SOUND: OFF' : 'SOUND: ON';
+  if (!nextMuted && state === 'title') {
+    sidAudio.startTitleMusic();
+  }
 }
 
 function saveHighScore() {
@@ -1770,7 +1774,29 @@ function loop(now) {
   }
 
   render();
-  requestAnimationFrame(loop);
+  // Attempt autoplay on load, and unlock immediately on any first user gesture anywhere
+sidAudio.startTitleMusic();
+const unlockAudioOnGesture = () => {
+  sidAudio.ensureContext();
+  if (state === 'title') {
+    sidAudio.startTitleMusic();
+  }
+};
+window.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
+window.addEventListener('keydown', unlockAudioOnGesture, { passive: true });
+
+requestAnimationFrame(loop);
 }
+
+// Attempt autoplay on load, and unlock immediately on any first user gesture anywhere
+sidAudio.startTitleMusic();
+const unlockAudioOnGesture = () => {
+  sidAudio.ensureContext();
+  if (state === 'title') {
+    sidAudio.startTitleMusic();
+  }
+};
+window.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
+window.addEventListener('keydown', unlockAudioOnGesture, { passive: true });
 
 requestAnimationFrame(loop);

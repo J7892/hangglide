@@ -193,7 +193,7 @@ class SidAudio {
     const bass = [130.81, 130.81, 164.81, 164.81, 196.0, 196.0, 146.83, 196.0];
     this.musicStep = 0;
     this.musicTimer = window.setInterval(() => {
-      if (this.muted) return;
+      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
       const i = this.musicStep % lead.length;
       this.playTone(lead[i], 0.14, 'square', 0.09, 0);
       this.playTone(bass[i], 0.16, 'triangle', 0.12, 0);
