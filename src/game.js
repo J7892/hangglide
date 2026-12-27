@@ -1449,28 +1449,34 @@ function drawHud() {
   ctx.fillStyle = C64.LIGHT_BLUE;
   ctx.fillRect(0, HUD_H - 1, SCREEN_W, 1);
 
+  const hudRacer = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
+  const airspeedVal =
+    hudRacer.state === 'flying'
+      ? Math.round(Math.max(0, 25 + hudRacer.diveBoost + (hudRacer.pitch < 0 ? hudRacer.pitch * 6 : 0)))
+      : 0;
+  const groundspeedVal = hudRacer.state === 'flying' ? Math.round(Math.abs(hudRacer.vx)) : 0;
+
   if (gameMode === '2p_sim' || gameMode === 'net_2p') {
-    drawPixelText(ctx, `P1:${glider.leg === 'out' ? 'OUT' : 'BCK'}`, 4, 4, C64.YELLOW, 1);
-    drawPixelText(ctx, `P2:${racer2.leg === 'out' ? 'OUT' : 'BCK'}`, 56, 4, C64.LIGHT_GREEN, 1);
+    drawPixelText(ctx, `P1:${glider.leg === 'out' ? 'O' : 'B'} P2:${racer2.leg === 'out' ? 'O' : 'B'}`, 4, 4, C64.YELLOW, 1);
   } else if (gameMode === '2p_turn') {
-    drawPixelText(ctx, `P${turnPlayer} TURN`, 4, 4, C64.YELLOW, 1);
-    drawPixelText(ctx, glider.leg === 'out' ? 'OUT' : 'BCK', 58, 4, C64.LIGHT_GREEN, 1);
+    drawPixelText(ctx, `P${turnPlayer}:${glider.leg === 'out' ? 'OUT' : 'BCK'}`, 4, 4, C64.YELLOW, 1);
   } else {
-    drawPixelText(ctx, `SCR:${String(score).padStart(5, '0')}`, 4, 4, C64.WHITE, 1);
-    drawPixelText(ctx, `GLD:${lives}`, 68, 4, C64.LIGHT_GREEN, 1);
+    drawPixelText(ctx, `GLD:${lives}`, 4, 4, C64.LIGHT_GREEN, 1);
   }
 
-  const hudRacer = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
+  drawPixelText(ctx, `AS:${String(airspeedVal).padStart(2, '0')}`, 62, 4, C64.WHITE, 1);
+  drawPixelText(ctx, `GS:${String(groundspeedVal).padStart(2, '0')}`, 98, 4, C64.LIGHT_GREEN, 1);
+
   const currentWind = getWindAt(level, hudRacer.x);
   const windArrow = currentWind >= 0 ? '>' : '<';
   const windSpd = String(Math.abs(currentWind)).padStart(2, '0');
-  drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 110, 4, C64.CYAN, 1);
+  drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 136, 4, C64.CYAN, 1);
 
   if (varioMode) {
-    drawPixelText(ctx, 'VARIO', 156, 4, C64.YELLOW, 1);
+    drawPixelText(ctx, 'VARIO', 184, 4, C64.YELLOW, 1);
   }
 
-  drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 192, 4, C64.LIGHT_GREY, 1);
+  drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 316, 4, C64.LIGHT_GREY, 1, 'right');
 
   const legProgress = glider.leg === 'out'
     ? Math.max(0, Math.min(1, (glider.x - CLIFF_X) / (level.pylonX - CLIFF_X))) * 0.5
@@ -1621,7 +1627,7 @@ function render() {
         { text: summaryReason, color: C64.WHITE },
         { text: `ELAPSED TIME: ${formatTime(elapsedTime)}`, color: C64.CYAN },
         { text: `LEG: ${legDesc}`, color: C64.LIGHT_GREY },
-        { text: `MAX DIST: ${distMeters}M  SCR: ${score}`, color: C64.LIGHT_GREEN },
+        { text: `MAX DISTANCE: ${distMeters}M`, color: C64.LIGHT_GREEN },
         { text: nextPrompt, color: C64.YELLOW },
       ],
       summaryColor
@@ -1652,7 +1658,6 @@ function render() {
         'COURSE CLEAR!',
         [
           { text: resText, color: C64.LIGHT_GREEN },
-          { text: `SCORE: ${score}`, color: C64.WHITE },
           { text: 'PREPARING NEXT COURSE...', color: C64.CYAN },
         ],
         C64.LIGHT_GREEN
@@ -1663,7 +1668,6 @@ function render() {
       'GAME OVER',
       [
         { text: `ELAPSED TIME: ${formatTime(elapsedTime)}`, color: C64.WHITE },
-        { text: `FINAL SCORE: ${score}`, color: C64.CYAN },
         { text: 'PRESS SPACE TO FLY AGAIN', color: C64.YELLOW },
       ],
       C64.LIGHT_RED
@@ -1673,7 +1677,6 @@ function render() {
       'CHAMPION!',
       [
         { text: `ELAPSED TIME: ${formatTime(elapsedTime)}`, color: C64.LIGHT_GREEN },
-        { text: `FINAL SCORE: ${score}`, color: C64.WHITE },
         { text: 'PRESS SPACE TO PLAY AGAIN', color: C64.YELLOW },
       ],
       C64.YELLOW
