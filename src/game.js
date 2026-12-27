@@ -179,6 +179,34 @@ function formatTime(secs) {
   return `${m}:${s}`;
 }
 
+function createThermalAt(tx, strength = 11, width = 34, immediate = false) {
+  return {
+    x: Math.round(tx),
+    width,
+    bottomY: Math.round(sampleTerrainHeight(tx, level.mountains)) - 2,
+    topY: MIN_FLIGHT_Y,
+    strength,
+    phase: Math.random() * Math.PI * 2,
+    whooshDelay: immediate ? 0 : 1.15,
+    visible: immediate,
+    reveal: immediate ? 1 : 0,
+    life: 22 + Math.random() * 8,
+  };
+}
+
+function clearOfSinkZone(tx, width, minX, maxX) {
+  for (const sz of level.sinkZones) {
+    if (tx + width > sz.x - 8 && tx < sz.x + sz.width + 8) {
+      const leftOpt = sz.x - width - 10;
+      const rightOpt = sz.x + sz.width + 10;
+      if (leftOpt >= minX) return leftOpt;
+      if (rightOpt + width <= maxX) return rightOpt;
+      return null;
+    }
+  }
+  return tx;
+}
+
 function seedHazards() {
   const diff = getDifficulty();
   const usableMin = CLIFF_X + 75;
@@ -221,32 +249,30 @@ function seedHazards() {
     });
   }
 
-  // Seed initial random thermals along the course (scaled by difficulty, avoiding sink zones)
+  // Seed thermals: ~75% under clouds (storm clouds get stronger thermals), ~25% blue thermals
   level.thermals = [];
-  const initialThermals = Math.max(2, 5 + levelIndex + diff.initialThermalsDelta);
-  const thWidth = 34;
-  for (let i = 0; i < initialThermals; i++) {
-    const segStart = usableMin + (i / initialThermals) * usableSpan;
-    let tx = segStart + Math.random() * (usableSpan / initialThermals) * 0.75;
-    for (const sz of level.sinkZones) {
-      if (tx + thWidth > sz.x - 8 && tx < sz.x + sz.width + 8) {
-        const leftOpt = sz.x - thWidth - 10;
-        const rightOpt = sz.x + sz.width + 10;
-        tx = leftOpt >= usableMin ? leftOpt : rightOpt;
-      }
-    }
-    level.thermals.push({
-      x: Math.round(tx),
-      width: thWidth,
-      bottomY: Math.round(sampleTerrainHeight(tx, level.mountains)) - 2,
-      topY: MIN_FLIGHT_Y,
-      strength: 11,
-      phase: Math.random() * Math.PI * 2,
-      whooshDelay: 0,
-      visible: true,
-      reveal: 1,
-      life: 20 + Math.random() * 10,
-    });
+  const targetCount = Math.max(2, 5 + levelIndex + diff.initialThermalsDelta);
+  const eligibleClouds = level.clouds
+    .filter((c) => c.x >= usableMin && c.x <= usableMax)
+    .sort(() => Math.random() - 0.5);
+
+  const cloudThermalTarget = Math.min(eligibleClouds.length, Math.round(targetCount * 0.75));
+  for (let i = 0; i < cloudThermalTarget; i++) {
+    const cloud = eligibleClouds[i];
+    const thWidth = cloud.isStorm ? 38 : 34;
+    const tx = clearOfSinkZone(cloud.x - thWidth * 0.5, thWidth, usableMin, usableMax);
+    if (tx == null) continue;
+    level.thermals.push(createThermalAt(tx, cloud.isStorm ? 16.5 : 11, thWidth, true));
+  }
+
+  // Add remaining as open-sky "blue thermals" (no cloud directly above)
+  while (level.thermals.length < targetCount) {
+    const rawX = usableMin + Math.random() * usableSpan;
+    const underCloud = level.clouds.some((c) => Math.abs(c.x - (rawX + 17)) < 26);
+    if (underCloud) continue;
+    const tx = clearOfSinkZone(rawX, 34, usableMin, usableMax);
+    if (tx == null) continue;
+    level.thermals.push(createThermalAt(tx, 11, 34, true));
   }
 }
 
@@ -896,42 +922,38 @@ function updateThermalsAndHazards(dt) {
   const diff = getDifficulty();
   thermalSpawnTimer -= dt;
   if (thermalSpawnTimer <= 0 && level.thermals.length < diff.maxThermals) {
-    // Spawn either ahead of the player if there is a gap, or randomly across the course
-    const dir = glider.leg === 'out' ? 1 : -1;
-    const aheadX = Math.min(
-      level.pylonX - 40,
-      Math.max(CLIFF_X + 60, glider.x + dir * (110 + Math.random() * 90))
-    );
-    const hasNearbyAhead = level.thermals.some((th) => Math.abs(th.x - aheadX) < 165);
-    const span = level.pylonX - 40 - (CLIFF_X + 55);
-    let spawnX = hasNearbyAhead ? CLIFF_X + 55 + Math.random() * span : aheadX;
+    const usableMin = CLIFF_X + 60;
+    const usableMax = level.pylonX - 40;
+    let spawnX = null;
+    let strength = 11;
+    let thWidth = 34;
 
-    // Ensure new thermal does not overlap any sink zone
-    const thWidth = 34;
-    for (const sz of level.sinkZones) {
-      if (spawnX + thWidth > sz.x - 8 && spawnX < sz.x + sz.width + 8) {
-        const leftOption = sz.x - thWidth - 10;
-        const rightOption = sz.x + sz.width + 10;
-        if (leftOption >= CLIFF_X + 45) {
-          spawnX = leftOption;
-        } else if (rightOption + thWidth <= level.pylonX - 20) {
-          spawnX = rightOption;
-        }
+    // ~75% of new thermals spawn directly beneath a cloud without an active thermal
+    if (Math.random() < 0.75) {
+      const openClouds = level.clouds.filter(
+        (c) =>
+          c.x >= usableMin &&
+          c.x <= usableMax &&
+          !level.thermals.some((th) => Math.abs(th.x + th.width * 0.5 - c.x) < 28)
+      );
+      if (openClouds.length > 0) {
+        const picked = openClouds[Math.floor(Math.random() * openClouds.length)];
+        thWidth = picked.isStorm ? 38 : 34;
+        strength = picked.isStorm ? 16.5 : 11;
+        spawnX = clearOfSinkZone(picked.x - thWidth * 0.5, thWidth, usableMin, usableMax);
       }
     }
 
-    level.thermals.push({
-      x: Math.round(spawnX),
-      width: thWidth,
-      bottomY: Math.round(sampleTerrainHeight(spawnX, level.mountains)) - 2,
-      topY: MIN_FLIGHT_Y,
-      strength: 11,
-      phase: Math.random() * Math.PI * 2,
-      whooshDelay: 1.15,
-      visible: false,
-      reveal: 0,
-      life: 24,
-    });
+    // Fallback or ~25% open-sky "blue thermal"
+    if (spawnX == null) {
+      const dir = glider.leg === 'out' ? 1 : -1;
+      const aheadX = Math.min(usableMax, Math.max(usableMin, glider.x + dir * (110 + Math.random() * 90)));
+      const hasNearbyAhead = level.thermals.some((th) => Math.abs(th.x - aheadX) < 165);
+      const rawX = hasNearbyAhead ? usableMin + Math.random() * (usableMax - usableMin) : aheadX;
+      spawnX = clearOfSinkZone(rawX, thWidth, usableMin, usableMax) ?? rawX;
+    }
+
+    level.thermals.push(createThermalAt(spawnX, strength, thWidth, false));
 
     const dx = spawnX - glider.x;
     if (Math.abs(dx) < 280) {
