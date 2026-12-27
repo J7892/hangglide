@@ -65,7 +65,7 @@ export const LEVELS = [
     skyColor: C64.BLUE,
     horizonColor: C64.PURPLE,
     farColor: C64.ORANGE,
-    baseSink: 2.25,
+    baseSink: 2.08,
     windX: -5,
     stormCount: 6,
     mountainCount: 2,
@@ -79,7 +79,7 @@ export const LEVELS = [
     skyColor: C64.BLUE,
     horizonColor: C64.CYAN,
     farColor: C64.BROWN,
-    baseSink: 2.4,
+    baseSink: 2.08,
     windX: 9,
     stormCount: 8,
     mountainCount: 2,
@@ -105,7 +105,7 @@ export function buildLevel(levelIndex, diff = DIFFICULTIES[1]) {
     stormCount: baseDef.stormCount + Math.min(6, extra),
     mountainCount: Math.min(4, baseDef.mountainCount + Math.floor(extra / 2)),
     chargeDuration: Math.max(0.95, Number((baseDef.chargeDuration - extra * 0.08).toFixed(2))),
-    baseSink: baseDef.baseSink + Math.min(0.4, extra * 0.06),
+    baseSink: 2.08,
   };
   const rng = Math.random;
 
@@ -167,7 +167,7 @@ export function buildLevel(levelIndex, diff = DIFFICULTIES[1]) {
 
   return {
     ...def,
-    baseSink: Number((def.baseSink * diff.sinkMultiplier).toFixed(2)),
+    baseSink: 2.08,
     windX,
     windSeed,
     clouds,
