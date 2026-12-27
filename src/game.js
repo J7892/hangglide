@@ -1733,7 +1733,7 @@ function render() {
 
     const varioFocused = focusIdx === modes.length;
     lines.push({
-      text: `${varioFocused ? '> ' : '  '}VARIO MODE: ${varioMode ? 'ON' : 'OFF'}${varioFocused ? ' <' : '  '}`,
+      text: `${varioFocused ? '> ' : '  '}VARIO MODE: ${varioMode ? 'ON (AUDIO ONLY)' : 'OFF'}${varioFocused ? ' <' : '  '}`,
       color: varioFocused ? C64.LIGHT_GREEN : varioMode ? C64.LIGHT_RED : C64.YELLOW,
     });
 
