@@ -151,20 +151,6 @@ button[aria-pressed="true"] {
   cursor: pointer;
 }
 
-.crt-scanlines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0) 2px,
-    rgba(0, 0, 0, 0.14) 3px,
-    rgba(0, 0, 0, 0.14) 4px
-  );
-  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.35);
-}
-
 .touch-controls {
   display: none;
 }
@@ -348,12 +334,6 @@ kbd {
 
   .bezel-footer,
   .desktop-only {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .crt-scanlines {
     display: none;
   }
 }
