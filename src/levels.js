@@ -9,6 +9,39 @@ export const CLIFF_Y = 104; // Halfway up the playfield
 export const CLOUD_Y = HUD_H + 15; // Uniform cloud ceiling at the top
 export const MIN_FLIGHT_Y = CLOUD_Y + 6; // Cannot fly above the clouds
 
+export const DIFFICULTIES = [
+  {
+    id: 'easy',
+    label: 'EASY',
+    sinkMultiplier: 0.78,
+    sinkZoneDelta: -1,
+    stormDelta: -2,
+    initialThermalsDelta: 2,
+    maxThermals: 11,
+    thermalIntervalMin: 2.5,
+  },
+  {
+    id: 'medium',
+    label: 'MEDIUM',
+    sinkMultiplier: 1.0,
+    sinkZoneDelta: 0,
+    stormDelta: 0,
+    initialThermalsDelta: 0,
+    maxThermals: 9,
+    thermalIntervalMin: 3.5,
+  },
+  {
+    id: 'hard',
+    label: 'HARD',
+    sinkMultiplier: 1.25,
+    sinkZoneDelta: 2,
+    stormDelta: 3,
+    initialThermalsDelta: -2,
+    maxThermals: 6,
+    thermalIntervalMin: 5.0,
+  },
+];
+
 export const LEVELS = [
   {
     id: 1,
@@ -62,7 +95,7 @@ function makeRng(seed) {
   };
 }
 
-export function buildLevel(levelIndex) {
+export function buildLevel(levelIndex, diff = DIFFICULTIES[1]) {
   const def = LEVELS[levelIndex % LEVELS.length];
   const rng = Math.random;
 
@@ -74,6 +107,7 @@ export function buildLevel(levelIndex) {
   const clouds = [];
   const totalClouds = 14 + levelIndex * 2;
   const spacing = (goalX - 110) / totalClouds;
+  const stormTarget = Math.max(2, Math.min(totalClouds - 2, def.stormCount + diff.stormDelta));
 
   // Pick random cloud indices (skipping index 0 right over the launch cliff)
   const candidateIndices = [];
@@ -82,7 +116,7 @@ export function buildLevel(levelIndex) {
     const j = Math.floor(rng() * (i + 1));
     [candidateIndices[i], candidateIndices[j]] = [candidateIndices[j], candidateIndices[i]];
   }
-  const stormSet = new Set(candidateIndices.slice(0, def.stormCount));
+  const stormSet = new Set(candidateIndices.slice(0, stormTarget));
 
   for (let i = 0; i < totalClouds; i++) {
     const cx = 110 + i * spacing + (rng() - 0.5) * spacing * 0.65;
@@ -123,6 +157,7 @@ export function buildLevel(levelIndex) {
 
   return {
     ...def,
+    baseSink: Number((def.baseSink * diff.sinkMultiplier).toFixed(2)),
     windX,
     windSeed,
     clouds,

@@ -2,6 +2,7 @@ import { C64, drawPixelText } from './palette.js';
 import { sidAudio } from './audio.js?v=vario';
 import { netManager } from './net.js';
 import {
+  DIFFICULTIES,
   LEVELS,
   SCREEN_W,
   SCREEN_H,
@@ -70,9 +71,14 @@ const p2Keys = { left: false, right: false, up: false, down: false };
 
 let state = 'title'; // 'title' | 'playing' | 'paused' | 'turn_handoff' | 'flight_summary' | 'level_clear' | 'game_over' | 'victory'
 let selectedModeIdx = 0;
+let selectedDiffIdx = 1; // 0: EASY, 1: MEDIUM, 2: HARD
 let gameMode = ALL_GAME_MODES[0].id;
 let varioMode = false;
 let varioBeepTimer = 0;
+
+function getDifficulty() {
+  return DIFFICULTIES[selectedDiffIdx % DIFFICULTIES.length];
+}
 let levelIndex = 0;
 let level = buildLevel(0);
 let score = 0;
@@ -149,13 +155,14 @@ function formatTime(secs) {
 }
 
 function seedHazards() {
+  const diff = getDifficulty();
   const usableMin = CLIFF_X + 75;
   const usableMax = level.pylonX - 65;
   const usableSpan = usableMax - usableMin;
 
-  // Random sink zones (downward air columns)
+  // Random sink zones (scaled by difficulty)
   level.sinkZones = [];
-  const sinkCount = 2 + levelIndex;
+  const sinkCount = Math.max(1, 2 + levelIndex + diff.sinkZoneDelta);
   for (let i = 0; i < sinkCount; i++) {
     const segStart = usableMin + (i / sinkCount) * usableSpan;
     const sx = segStart + Math.random() * (usableSpan / sinkCount) * 0.75;
@@ -164,7 +171,7 @@ function seedHazards() {
       width: 28,
       topY: MIN_FLIGHT_Y + 6,
       bottomY: GROUND_Y - 8,
-      strength: 8.5,
+      strength: 8.5 * diff.sinkMultiplier,
       phase: Math.random() * Math.PI * 2,
     });
   }
@@ -189,9 +196,9 @@ function seedHazards() {
     });
   }
 
-  // Seed initial random thermals along the course (avoiding sink zones)
+  // Seed initial random thermals along the course (scaled by difficulty, avoiding sink zones)
   level.thermals = [];
-  const initialThermals = 5 + levelIndex;
+  const initialThermals = Math.max(2, 5 + levelIndex + diff.initialThermalsDelta);
   const thWidth = 34;
   for (let i = 0; i < initialThermals; i++) {
     const segStart = usableMin + (i / initialThermals) * usableSpan;
@@ -263,7 +270,7 @@ function startNewGame() {
   p1TurnTime = null;
   p2TurnTime = null;
   matchWinnerText = '';
-  level = buildLevel(levelIndex);
+  level = buildLevel(levelIndex, getDifficulty());
   seedHazards();
   thermalSpawnTimer = 2.0;
   resetAllRacers();
@@ -274,6 +281,7 @@ function startNewGame() {
     netManager.send({
       t: 'init',
       lvl: levelIndex,
+      baseSink: level.baseSink,
       wind: level.windX,
       windSeed: level.windSeed,
       clouds: level.clouds,
@@ -298,7 +306,7 @@ function startNextLevel() {
     announce(`Champion! Final score ${score}, Elapsed Time ${formatTime(elapsedTime)}.`);
     return;
   }
-  level = buildLevel(levelIndex);
+  level = buildLevel(levelIndex, getDifficulty());
   seedHazards();
   thermalSpawnTimer = 2.0;
   resetAllRacers();
@@ -307,6 +315,7 @@ function startNextLevel() {
     netManager.send({
       t: 'init',
       lvl: levelIndex,
+      baseSink: level.baseSink,
       wind: level.windX,
       windSeed: level.windSeed,
       clouds: level.clouds,
@@ -379,7 +388,7 @@ function returnToMenu() {
   btnPause.setAttribute('aria-pressed', 'false');
   btnPause.textContent = 'PAUSE';
   state = 'title';
-  level = buildLevel(0);
+  level = buildLevel(0, getDifficulty());
   camX = 0;
   announce('Main menu. Select a game mode.');
   canvas.focus();
@@ -446,6 +455,11 @@ window.addEventListener('keydown', (e) => {
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'v' || e.key === 'V') {
       varioMode = !varioMode;
+      sidAudio.playTurn();
+      return;
+    }
+    if (e.key === 'd' || e.key === 'D') {
+      selectedDiffIdx = (selectedDiffIdx + 1) % DIFFICULTIES.length;
       sidAudio.playTurn();
       return;
     }
@@ -533,7 +547,7 @@ canvas.addEventListener('click', (e) => {
     const cx = ((e.clientX - rect.left) / rect.width) * SCREEN_W;
     const cy = ((e.clientY - rect.top) / rect.height) * SCREEN_H;
     const modes = getAvailableModes();
-    const lineCount = modes.length + (isMobileDevice() ? 2 : 3);
+    const lineCount = modes.length + (isMobileDevice() ? 3 : 4);
     const boxH = Math.max(122, 40 + lineCount * 12);
     const boxY = Math.max(HUD_H + 4, Math.round((SCREEN_H + HUD_H - boxH) / 2));
 
@@ -554,6 +568,13 @@ canvas.addEventListener('click', (e) => {
       const varioRowY = boxY + 33 + modes.length * 12;
       if (cy >= varioRowY - 3 && cy <= varioRowY + 9) {
         varioMode = !varioMode;
+        sidAudio.playTurn();
+        canvas.focus();
+        return;
+      }
+      const diffRowY = boxY + 33 + (modes.length + 1) * 12;
+      if (cy >= diffRowY - 3 && cy <= diffRowY + 9) {
+        selectedDiffIdx = (selectedDiffIdx + 1) % DIFFICULTIES.length;
         sidAudio.playTurn();
       }
     }
@@ -717,7 +738,8 @@ netManager.onMessage = (msg) => {
   if (msg.t === 'init') {
     levelIndex = msg.lvl || 0;
     elapsedTime = 0;
-    level = buildLevel(levelIndex);
+    level = buildLevel(levelIndex, getDifficulty());
+    if (typeof msg.baseSink === 'number') level.baseSink = msg.baseSink;
     if (typeof msg.wind === 'number') level.windX = msg.wind;
     if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
     if (Array.isArray(msg.clouds)) level.clouds = msg.clouds;
@@ -825,8 +847,9 @@ function updateClouds(dt) {
 }
 
 function updateThermalsAndHazards(dt) {
+  const diff = getDifficulty();
   thermalSpawnTimer -= dt;
-  if (thermalSpawnTimer <= 0 && level.thermals.length < 9) {
+  if (thermalSpawnTimer <= 0 && level.thermals.length < diff.maxThermals) {
     // Spawn either ahead of the player if there is a gap, or randomly across the course
     const dir = glider.leg === 'out' ? 1 : -1;
     const aheadX = Math.min(
@@ -871,7 +894,7 @@ function updateThermalsAndHazards(dt) {
         netManager.send({ t: 'whoosh', x: spawnX });
       }
     }
-    thermalSpawnTimer = 3.5 + Math.random() * 2.5;
+    thermalSpawnTimer = diff.thermalIntervalMin + Math.random() * 2.5;
   }
 
   for (let i = level.thermals.length - 1; i >= 0; i--) {
@@ -1477,6 +1500,9 @@ function render() {
   if (state === 'title') {
     const modes = getAvailableModes();
     const activeIdx = selectedModeIdx % modes.length;
+    const diff = getDifficulty();
+    const diffColor =
+      diff.id === 'easy' ? C64.LIGHT_GREEN : diff.id === 'hard' ? C64.LIGHT_RED : C64.YELLOW;
     const lines = modes.map((m, idx) => ({
       text: idx === activeIdx ? `> ${m.label} <` : `  ${m.label}  `,
       color: idx === activeIdx ? C64.LIGHT_GREEN : C64.LIGHT_GREY,
@@ -1485,10 +1511,14 @@ function render() {
       text: `VARIO MODE: ${varioMode ? 'ON (AUDIO ONLY)' : 'OFF'}`,
       color: varioMode ? C64.LIGHT_RED : C64.YELLOW,
     });
+    lines.push({
+      text: `DIFFICULTY: ${diff.label}`,
+      color: diffColor,
+    });
     if (isMobileDevice()) {
-      lines.push({ text: 'L/R: VARIO   GO: START', color: C64.CYAN });
+      lines.push({ text: 'TAP LINE: SET   GO: START', color: C64.CYAN });
     } else {
-      lines.push({ text: 'UP/DN: MODE  L/R OR V: VARIO', color: C64.CYAN });
+      lines.push({ text: 'V: VARIO  D: DIFFICULTY', color: C64.CYAN });
       lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
     }
     drawOverlayBox('HANG GLIDER', lines, C64.YELLOW);
