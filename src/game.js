@@ -1465,15 +1465,21 @@ function drawHud() {
   }
 
   drawPixelText(ctx, `AS:${String(airspeedVal).padStart(2, '0')}`, 62, 4, C64.WHITE, 1);
-  drawPixelText(ctx, `GS:${String(groundspeedVal).padStart(2, '0')}`, 98, 4, C64.LIGHT_GREEN, 1);
+  drawPixelText(ctx, `GS:${String(groundspeedVal).padStart(2, '0')}`, 96, 4, C64.LIGHT_GREEN, 1);
 
   const currentWind = getWindAt(level, hudRacer.x);
   const windArrow = currentWind >= 0 ? '>' : '<';
   const windSpd = String(Math.abs(currentWind)).padStart(2, '0');
-  drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 136, 4, C64.CYAN, 1);
+  drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 130, 4, C64.CYAN, 1);
+
+  const diff = getDifficulty();
+  const diffShort = diff.id === 'medium' ? 'MED' : diff.label;
+  const diffColor =
+    diff.id === 'easy' ? C64.LIGHT_GREEN : diff.id === 'hard' ? C64.LIGHT_RED : C64.YELLOW;
+  drawPixelText(ctx, diffShort, 176, 4, diffColor, 1);
 
   if (varioMode) {
-    drawPixelText(ctx, 'VARIO', 184, 4, C64.YELLOW, 1);
+    drawPixelText(ctx, 'VARIO', 204, 4, C64.YELLOW, 1);
   }
 
   drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 316, 4, C64.LIGHT_GREY, 1, 'right');
