@@ -622,8 +622,14 @@ export function drawWreckage(ctx, glider, camX, isOpponent = false, style = 'mod
 }
 
 export function drawGlider(ctx, glider, camX, time, isOpponent = false, style = 'modern') {
-  const gx = style === 'modern' ? glider.x - camX : Math.round(glider.x - camX);
-  const gy = style === 'modern' ? glider.y : Math.round(glider.y);
+  let gx = style === 'modern' ? glider.x - camX : Math.round(glider.x - camX);
+  let gy = style === 'modern' ? glider.y : Math.round(glider.y);
+
+  const isBuffeting =
+    glider.state === 'flying' && !glider.stallTimer && glider.diveBoost <= -10;
+  if (isBuffeting) {
+    gy += Math.sin(time * 58) * 1.1;
+  }
 
   // Trailing smoke/spark pixels while falling out of control
   if (glider.state === 'falling') {
@@ -653,7 +659,8 @@ export function drawGlider(ctx, glider, camX, time, isOpponent = false, style = 
     const frame = Math.floor(time * 16) % 4;
     ctx.rotate((frame * Math.PI) / 2);
   } else if (glider.state !== 'ready') {
-    ctx.rotate(glider.pitch * 0.22 * glider.facing);
+    const buffetRot = isBuffeting ? Math.sin(time * 47) * 0.09 : 0;
+    ctx.rotate(glider.pitch * 0.22 * glider.facing + buffetRot);
   }
 
   const dir = glider.facing >= 0 ? 1 : -1;

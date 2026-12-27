@@ -142,6 +142,7 @@ function createRacer(offsetX = -2) {
     facing: 1,
     pitch: 0,
     diveBoost: 0,
+    stallTimer: 0,
     turnTimer: 0,
     thermalBoost: 0,
     thermalCombo: 0,
@@ -927,6 +928,8 @@ netManager.onMessage = (msg) => {
       glider.vy = msg.p1.vy ?? 0;
       glider.facing = msg.p1.f;
       glider.pitch = msg.p1.p;
+      glider.diveBoost = msg.p1.db ?? 0;
+      glider.stallTimer = msg.p1.sl ?? 0;
       glider.turnTimer = msg.p1.tt;
       glider.leg = msg.p1.leg;
       glider.state = msg.p1.st;
@@ -945,6 +948,8 @@ netManager.onMessage = (msg) => {
     racer2.vy = msg.vy ?? 0;
     racer2.facing = msg.f;
     racer2.pitch = msg.p;
+    racer2.diveBoost = msg.db ?? 0;
+    racer2.stallTimer = msg.sl ?? 0;
     racer2.turnTimer = msg.tt;
     racer2.leg = msg.leg;
     racer2.state = msg.st;
@@ -1098,38 +1103,61 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
   }
 
   if (racer.state === 'flying') {
-    let targetPitch = 0;
-    if (ctrlKeys.up) targetPitch = -1;
-    else if (ctrlKeys.down) targetPitch = 1;
-    const pitchRate = targetPitch === 0 ? 2.8 : 5.5;
-    racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * pitchRate);
-    if (targetPitch === 0 && Math.abs(racer.pitch) < 0.01) racer.pitch = 0;
-
-    // Longer dive builds more acceleration/momentum; leveling off bleeds it off steadily
-    if (ctrlKeys.down) {
-      racer.diveBoost = Math.min(24, racer.diveBoost + 9.5 * dt);
-    } else if (ctrlKeys.up) {
-      racer.diveBoost = Math.max(0, racer.diveBoost - 16 * dt);
+    if (racer.stallTimer > 0) {
+      // Stalled nose-drop (~1s): drops rapidly while recovering airspeed
+      racer.stallTimer = Math.max(0, racer.stallTimer - dt);
+      racer.pitch += (1.0 - racer.pitch) * Math.min(1, dt * 8);
+      racer.diveBoost = Math.min(3, racer.diveBoost + 9.0 * dt);
+      const localWind = getWindAt(level, racer.x);
+      const airspeed = 25 + racer.diveBoost;
+      const targetVx = racer.facing * airspeed + localWind;
+      racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
+      racer.vy += (28 - racer.vy) * Math.min(1, dt * 5.5);
     } else {
-      racer.diveBoost = Math.max(0, racer.diveBoost - 6.5 * dt);
-    }
+      let targetPitch = 0;
+      if (ctrlKeys.up) targetPitch = -1;
+      else if (ctrlKeys.down) targetPitch = 1;
+      const pitchRate = targetPitch === 0 ? 2.8 : 5.5;
+      racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * pitchRate);
+      if (targetPitch === 0 && Math.abs(racer.pitch) < 0.01) racer.pitch = 0;
 
-    const localWind = getWindAt(level, racer.x);
-    const airspeed = 25 + racer.diveBoost + (racer.pitch < 0 ? racer.pitch * 6 : 0);
-    const turnSlowdown = racer.turnTimer > 0 ? 0.4 : 1;
-    const targetVx = racer.facing * airspeed * turnSlowdown + localWind;
-    racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
+      // Diving accelerates over time; flaring slows progressively down toward stall speed (AS:11)
+      if (ctrlKeys.down) {
+        racer.diveBoost = Math.min(24, racer.diveBoost + (racer.diveBoost < 0 ? 15 : 9.5) * dt);
+      } else if (ctrlKeys.up) {
+        const decel = racer.diveBoost > 0 ? 16 : 5.5;
+        racer.diveBoost = Math.max(-14, racer.diveBoost - decel * dt);
+      } else if (racer.diveBoost > 0) {
+        racer.diveBoost = Math.max(0, racer.diveBoost - 6.5 * dt);
+      } else if (racer.diveBoost < 0) {
+        racer.diveBoost = Math.min(0, racer.diveBoost + 7.5 * dt);
+      }
 
-    const pitchSink = racer.pitch >= 0 ? racer.pitch * (4.0 + racer.diveBoost * 0.12) : racer.pitch * 1.5;
-    let targetVy = level.baseSink + pitchSink;
-    if (racer.activeThermal) {
-      const passiveLift = -2.0;
-      const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength : 0;
-      targetVy = passiveLift + turnLift;
-    } else if (racer.activeSink) {
-      targetVy += racer.activeSink.strength;
+      const localWind = getWindAt(level, racer.x);
+      const airspeed = Math.max(11, 25 + racer.diveBoost);
+      const turnSlowdown = racer.turnTimer > 0 ? 0.4 : 1;
+      const targetVx = racer.facing * airspeed * turnSlowdown + localWind;
+      racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
+
+      const pitchSink = racer.pitch >= 0 ? racer.pitch * (4.0 + racer.diveBoost * 0.12) : racer.pitch * 1.1;
+      let targetVy = level.baseSink + pitchSink;
+      if (racer.activeThermal) {
+        const passiveLift = -2.0;
+        const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength : 0;
+        targetVy = passiveLift + turnLift;
+      } else if (racer.activeSink) {
+        targetVy += racer.activeSink.strength;
+      }
+      racer.vy += (targetVy - racer.vy) * Math.min(1, dt * 3.8);
+
+      // Trigger stall if flared all the way down to stall speed (AS <= 11.2)
+      if (airspeed <= 11.2) {
+        racer.stallTimer = 1.05;
+        racer.pitch = 1.0;
+        racer.diveBoost = -4;
+        racer.vy = Math.max(racer.vy, 24);
+      }
     }
-    racer.vy += (targetVy - racer.vy) * Math.min(1, dt * 3.8);
 
     racer.x += racer.vx * dt;
     racer.y += racer.vy * dt;
@@ -1224,14 +1252,19 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 
     const terrainY = sampleTerrainHeight(racer.x, level.mountains);
     if (racer.y + 5 >= terrainY) {
-      if (terrainY < GROUND_Y - 1) {
-        // Hit a mountain or the launch cliff -> crash!
+      if (terrainY < GROUND_Y - 1 || racer.stallTimer > 0) {
+        // Hit a mountain/cliff or hit the ground while stalled -> crash!
         racer.y = terrainY - 2;
         racer.vx = 0;
         racer.vy = 0;
         racer.state = 'crashing';
         racer.crashTimer = 0.75;
-        racer.endReason = racer.x <= CLIFF_X + 18 ? 'CRASHED INTO LAUNCH CLIFF!' : 'CRASHED INTO MOUNTAIN!';
+        racer.endReason =
+          racer.stallTimer > 0
+            ? 'STALLED INTO GROUND!'
+            : racer.x <= CLIFF_X + 18
+              ? 'CRASHED INTO LAUNCH CLIFF!'
+              : 'CRASHED INTO MOUNTAIN!';
         spawnImpactPuffs(racer.x, terrainY - 1);
         sidAudio.playCrash();
         return 'ok';
@@ -1437,6 +1470,8 @@ function updatePlaying(dt) {
             vy: glider.vy,
             f: glider.facing,
             p: glider.pitch,
+            db: glider.diveBoost,
+            sl: glider.stallTimer,
             tt: glider.turnTimer,
             leg: glider.leg,
             st: glider.state,
@@ -1465,6 +1500,8 @@ function updatePlaying(dt) {
           vy: racer2.vy,
           f: racer2.facing,
           p: racer2.pitch,
+          db: racer2.diveBoost,
+          sl: racer2.stallTimer,
           tt: racer2.turnTimer,
           leg: racer2.leg,
           st: racer2.state,
@@ -1537,7 +1574,7 @@ function drawHud() {
   const hudRacer = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
   const airspeedVal =
     hudRacer.state === 'flying'
-      ? Math.round(Math.max(0, 25 + hudRacer.diveBoost + (hudRacer.pitch < 0 ? hudRacer.pitch * 6 : 0)))
+      ? Math.round(Math.max(11, 25 + hudRacer.diveBoost))
       : 0;
   const groundspeedVal = hudRacer.state === 'flying' ? Math.round(Math.abs(hudRacer.vx)) : 0;
 
