@@ -1104,10 +1104,10 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 
   if (racer.state === 'flying') {
     if (racer.stallTimer > 0) {
-      // Stalled nose-drop (~1s): drops rapidly while recovering airspeed
+      // Stalled nose-drop (~1.5s): drops rapidly while recovering airspeed
       racer.stallTimer = Math.max(0, racer.stallTimer - dt);
       racer.pitch += (1.0 - racer.pitch) * Math.min(1, dt * 8);
-      racer.diveBoost = Math.min(3, racer.diveBoost + 9.0 * dt);
+      racer.diveBoost = Math.min(4, racer.diveBoost + 6.0 * dt);
       const localWind = getWindAt(level, racer.x);
       const airspeed = 25 + racer.diveBoost;
       const targetVx = racer.facing * airspeed + localWind;
@@ -1160,7 +1160,7 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
 
       // Trigger stall if flared all the way down to stall speed (AS <= 11.2)
       if (airspeed <= 11.2) {
-        racer.stallTimer = 1.05;
+        racer.stallTimer = 1.5;
         racer.pitch = 1.0;
         racer.diveBoost = -4;
         racer.vy = Math.max(racer.vy, 24);
