@@ -32,6 +32,7 @@ const ctx = canvas.getContext('2d');
 const btnStart = document.getElementById('btn-start');
 const btnPause = document.getElementById('btn-pause');
 const btnMenu = document.getElementById('btn-menu');
+const btnGfx = document.getElementById('btn-gfx');
 const btnSound = document.getElementById('btn-sound');
 const srStatus = document.getElementById('sr-status');
 const touchLeft = document.getElementById('touch-left');
@@ -75,6 +76,28 @@ let selectedDiffIdx = 1; // 0: EASY, 1: MEDIUM, 2: HARD
 let gameMode = ALL_GAME_MODES[0].id;
 let varioMode = false;
 let varioBeepTimer = 0;
+let graphicsStyle = 'modern'; // 'modern' | 'c64'
+
+function applyCanvasResolution() {
+  const scale = graphicsStyle === 'modern' ? 3 : 1;
+  if (canvas.width !== SCREEN_W * scale || canvas.height !== SCREEN_H * scale) {
+    canvas.width = SCREEN_W * scale;
+    canvas.height = SCREEN_H * scale;
+  }
+  canvas.style.imageRendering = graphicsStyle === 'modern' ? 'auto' : 'pixelated';
+}
+
+function toggleGraphicsStyle() {
+  graphicsStyle = graphicsStyle === 'modern' ? 'c64' : 'modern';
+  applyCanvasResolution();
+  if (btnGfx) {
+    btnGfx.setAttribute('aria-pressed', String(graphicsStyle === 'c64'));
+    btnGfx.textContent = graphicsStyle === 'modern' ? 'GFX: MODERN' : 'GFX: C64';
+  }
+  announce(`Graphics style set to ${graphicsStyle}.`);
+}
+
+applyCanvasResolution();
 
 function getDifficulty() {
   return DIFFICULTIES[selectedDiffIdx % DIFFICULTIES.length];
@@ -515,6 +538,8 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (e.key === 'm' || e.key === 'M') {
     toggleMute();
+  } else if (e.key === 'g' || e.key === 'G') {
+    toggleGraphicsStyle();
   } else if (e.key === 'Escape' && state !== 'title') {
     returnToMenu();
   }
@@ -536,6 +561,7 @@ window.addEventListener('keyup', (e) => {
 btnStart.addEventListener('click', startNewGame);
 btnPause.addEventListener('click', togglePause);
 if (btnMenu) btnMenu.addEventListener('click', returnToMenu);
+if (btnGfx) btnGfx.addEventListener('click', toggleGraphicsStyle);
 btnSound.addEventListener('click', toggleMute);
 
 canvas.addEventListener('click', (e) => {
@@ -1443,6 +1469,8 @@ function drawOverlayBox(title, lines, titleColor = C64.YELLOW) {
 }
 
 function render() {
+  const scale = graphicsStyle === 'modern' ? 3 : 1;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, SCREEN_W, SCREEN_H);
 
   drawBackground(ctx, level, camX);
@@ -1457,15 +1485,15 @@ function render() {
   if (state !== 'title') {
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {
       if (racer2.state === 'crashing' || racer2.state === 'crashed') {
-        drawWreckage(ctx, racer2, camX, true);
+        drawWreckage(ctx, racer2, camX, true, graphicsStyle);
       } else if (!racer2.finished) {
-        drawGlider(ctx, racer2, camX, elapsed, true);
+        drawGlider(ctx, racer2, camX, elapsed, true, graphicsStyle);
       }
     }
     if (glider.state === 'crashing' || glider.state === 'crashed') {
-      drawWreckage(ctx, glider, camX, gameMode === '2p_turn' && turnPlayer === 2);
+      drawWreckage(ctx, glider, camX, gameMode === '2p_turn' && turnPlayer === 2, graphicsStyle);
     } else {
-      drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2);
+      drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2, graphicsStyle);
     }
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {
       drawOffscreenIndicator(glider, 'P1', C64.YELLOW);
