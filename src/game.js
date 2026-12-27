@@ -369,6 +369,9 @@ function startNewGame() {
     netManager.send({
       t: 'init',
       lvl: levelIndex,
+      vario: varioMode,
+      diffIdx: selectedDiffIdx,
+      endless: endlessMode,
       baseSink: level.baseSink,
       wind: level.windX,
       windSeed: level.windSeed,
@@ -403,6 +406,9 @@ function startNextLevel() {
     netManager.send({
       t: 'init',
       lvl: levelIndex,
+      vario: varioMode,
+      diffIdx: selectedDiffIdx,
+      endless: endlessMode,
       baseSink: level.baseSink,
       wind: level.windX,
       windSeed: level.windSeed,
@@ -904,6 +910,11 @@ netManager.onMessage = (msg) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.t === 'init') {
     sidAudio.stopTitleMusic();
+    if (typeof msg.vario === 'boolean') varioMode = msg.vario;
+    if (typeof msg.diffIdx === 'number' && msg.diffIdx >= 0 && msg.diffIdx < DIFFICULTIES.length) {
+      selectedDiffIdx = msg.diffIdx;
+    }
+    if (typeof msg.endless === 'boolean') endlessMode = msg.endless;
     levelIndex = msg.lvl || 0;
     elapsedTime = 0;
     level = buildLevel(levelIndex, getDifficulty());
