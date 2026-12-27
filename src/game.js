@@ -150,6 +150,7 @@ function createRacer(offsetX = -2) {
     thermalBoost: 0,
     thermalCombo: 0,
     staticCharge: 0,
+    chargingCloud: null,
     leg: 'out',
     state: 'ready', // 'ready' | 'flying' | 'falling' | 'crashing' | 'landed' | 'crashed'
     endReason: '',
@@ -1232,6 +1233,10 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
     }
 
     if (nearestBlackCloud) {
+      if (racer.chargingCloud !== nearestBlackCloud) {
+        racer.chargingCloud = nearestBlackCloud;
+        racer.staticCharge = 0;
+      }
       racer.staticCharge += dt / level.chargeDuration;
       if (racer.staticCharge >= 0.65) {
         nearestBlackCloud.preStrike = true;
@@ -1263,6 +1268,9 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       }
     } else {
       racer.staticCharge = Math.max(0, racer.staticCharge - dt * 0.85);
+      if (racer.staticCharge === 0) {
+        racer.chargingCloud = null;
+      }
     }
 
     if (racer.leg === 'out' && racer.x >= level.pylonX - 10) {
