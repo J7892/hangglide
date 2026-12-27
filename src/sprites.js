@@ -374,6 +374,26 @@ export function drawDustDevils(ctx, dustDevils, camX, time) {
   }
 }
 
+export function drawRidgeWisps(ctx, level, camX, time, getWindFn) {
+  if (!level.mountains) return;
+  for (const m of level.mountains) {
+    const mx = m.x - camX;
+    if (mx + m.halfW < -10 || mx - m.halfW > SCREEN_W + 10) continue;
+    const wind = getWindFn(level, m.x);
+    if (Math.abs(wind) < 1) continue;
+    const side = wind > 0 ? -1 : 1; // Windward side
+    ctx.fillStyle = 'rgba(180, 240, 255, 0.55)';
+    for (let i = 0; i < 3; i++) {
+      const frac = 0.25 + i * 0.25;
+      const wx = mx + side * m.halfW * frac;
+      const slopeY = GROUND_Y - (GROUND_Y - m.peakY) * (1 - frac);
+      const liftOff = ((time * 18 + i * 9) % 24);
+      const wy = slopeY - 4 - liftOff;
+      ctx.fillRect(Math.round(wx), Math.round(wy), 1.5, 3);
+    }
+  }
+}
+
 export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
   for (const th of thermals) {
     if (!th.visible) continue;
@@ -386,13 +406,16 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
     for (let strand = 0; strand < 3; strand++) {
       const baseX = sx + 6 + strand * Math.floor((th.width - 12) / 2);
       const isLit = playerInThermal === th;
+      const isCore = strand === 1;
+      // Stronger/brighter core strand in the center, softer edge strands
       ctx.fillStyle = isLit
-        ? (strand === 1 ? C64.WHITE : C64.LIGHT_GREEN)
-        : (strand === 1 ? C64.CYAN : C64.LIGHT_BLUE);
+        ? (isCore ? C64.WHITE : C64.LIGHT_GREEN)
+        : (isCore ? C64.WHITE : C64.LIGHT_BLUE);
 
+      const dotSize = isCore ? 2.4 : 1.6;
       for (let y = th.bottomY; y > growTop; y -= 4) {
-        const wave = Math.round(Math.sin((y * 0.14) + time * 5.5 + th.phase + strand * 1.7) * 3);
-        ctx.fillRect(baseX + wave, y, 2, 2);
+        const wave = Math.round(Math.sin((y * 0.14) + time * 5.5 + th.phase + strand * 1.7) * (isCore ? 2 : 3));
+        ctx.fillRect(baseX + wave, y, dotSize, 2);
       }
     }
   }
@@ -404,8 +427,9 @@ export function drawClouds(ctx, clouds, camX, time, style = 'modern') {
     if (cx + cloud.width < -24 || cx - cloud.width > SCREEN_W + 24) continue;
 
     if (style === 'modern') {
-      const w = cloud.width;
-      const h = cloud.height;
+      const mat = cloud.isStorm ? 1.0 : Math.max(0.35, cloud.maturity ?? 1.0);
+      const w = cloud.width * (0.55 + 0.45 * mat);
+      const h = cloud.height * (0.55 + 0.45 * mat);
       const y = cloud.y;
 
       let topCol = '#ffffff';
@@ -426,6 +450,11 @@ export function drawClouds(ctx, clouds, camX, time, style = 'modern') {
           midCol = '#9aa6b8';
           baseCol = '#6f7c8f';
         }
+      } else if (mat < 0.55) {
+        // Wispy building/dissipating cumulus
+        topCol = 'rgba(255, 255, 255, 0.75)';
+        midCol = 'rgba(230, 238, 248, 0.65)';
+        baseCol = 'rgba(166, 187, 214, 0.55)';
       }
 
       // 16-bit layered cumulus puffs

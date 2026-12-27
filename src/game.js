@@ -13,11 +13,13 @@ import {
   MIN_FLIGHT_Y,
   buildLevel,
   getWindAt,
+  getRidgeEffectAt,
   sampleTerrainHeight,
 } from './levels.js';
 import {
   drawBackground,
   drawTerrain,
+  drawRidgeWisps,
   drawThermals,
   drawSinkZones,
   drawDustDevils,
@@ -216,20 +218,21 @@ function seedThermalsForLevel() {
   const usableMax = level.pylonX - 65;
   const usableSpan = usableMax - usableMin;
 
-  // Seed thermals: ~75% under clouds (storm clouds get stronger thermals), ~25% blue thermals
+  // Seed thermals: prioritize cloud street, then other mature clouds (~75%), plus ~25% blue thermals
   level.thermals = [];
   const targetCount = Math.max(2, 5 + levelIndex + diff.initialThermalsDelta);
   const eligibleClouds = level.clouds
-    .filter((c) => c.x >= usableMin && c.x <= usableMax)
-    .sort(() => Math.random() - 0.5);
+    .filter((c) => c.x >= usableMin && c.x <= usableMax && (c.isStorm || c.inStreet || (c.maturity ?? 1) >= 0.55))
+    .sort((a, b) => (b.inStreet ? 1 : 0) - (a.inStreet ? 1 : 0) || Math.random() - 0.5);
 
-  const cloudThermalTarget = Math.min(eligibleClouds.length, Math.round(targetCount * 0.75));
+  const cloudThermalTarget = Math.min(eligibleClouds.length, Math.max(3, Math.round(targetCount * 0.78)));
   for (let i = 0; i < cloudThermalTarget; i++) {
     const cloud = eligibleClouds[i];
     const thWidth = cloud.isStorm ? 38 : 34;
     const tx = clearOfSinkZone(cloud.x - thWidth * 0.5, thWidth, usableMin, usableMax);
     if (tx == null) continue;
-    level.thermals.push(createThermalAt(tx, cloud.isStorm ? 16.5 : 11, thWidth, true));
+    const str = cloud.isStorm ? 16.5 : cloud.inStreet ? 12.5 : 11;
+    level.thermals.push(createThermalAt(tx, str, thWidth, true));
   }
 
   // Add remaining as open-sky "blue thermals" (capped attempts to prevent infinite loop)
@@ -499,6 +502,12 @@ function saveHighScore() {
   }
 }
 
+function getThermalCoreFactor(racer, th) {
+  const center = th.x + th.width * 0.5;
+  const normDist = Math.min(1, Math.abs(racer.x - center) / (th.width * 0.5 + 4));
+  return 1.35 - normDist * 0.85; // 1.35x in center core, 0.50x at edges
+}
+
 function turnRacer(racer, newFacing, isP1 = true) {
   if (state !== 'playing' || racer.state !== 'flying') return;
   if (racer.facing === newFacing) return;
@@ -508,9 +517,10 @@ function turnRacer(racer, newFacing, isP1 = true) {
   sidAudio.playTurn();
 
   if (racer.activeThermal) {
+    const coreFactor = getThermalCoreFactor(racer, racer.activeThermal);
     racer.thermalBoost = 1.4;
     racer.thermalCombo = Math.min(6, racer.thermalCombo + 1);
-    racer.vy = Math.min(racer.vy, -8.5);
+    racer.vy = Math.min(racer.vy, -8.5 * coreFactor);
     if (isP1) score += 20 * racer.thermalCombo;
     sidAudio.playThermalLift(racer.thermalCombo);
   }
@@ -998,6 +1008,11 @@ function updateClouds(dt) {
 
     if (cloud.isStorm && cloud.darkness < 1) {
       cloud.darkness = Math.min(1, cloud.darkness + cloud.cycleSpeed * 0.45 * dt);
+    } else if (!cloud.isStorm) {
+      // Cumulus lifecycle: building -> mature -> dissipating -> reforming
+      const baseMat = cloud.inStreet ? 0.85 : 0.62;
+      const amp = cloud.inStreet ? 0.15 : 0.38;
+      cloud.maturity = baseMat + amp * Math.sin(elapsed * cloud.cycleSpeed * Math.PI * 2 + cloud.phase);
     }
   }
 }
@@ -1012,18 +1027,19 @@ function updateThermalsAndHazards(dt) {
     let strength = 11;
     let thWidth = 34;
 
-    // ~75% of new thermals spawn directly beneath a cloud without an active thermal
+    // ~75% of new thermals spawn directly beneath a mature/building cloud without an active thermal
     if (Math.random() < 0.75) {
       const openClouds = level.clouds.filter(
         (c) =>
           c.x >= usableMin &&
           c.x <= usableMax &&
+          (c.isStorm || c.inStreet || (c.maturity ?? 1) >= 0.6) &&
           !level.thermals.some((th) => Math.abs(th.x + th.width * 0.5 - c.x) < 28)
       );
       if (openClouds.length > 0) {
         const picked = openClouds[Math.floor(Math.random() * openClouds.length)];
         thWidth = picked.isStorm ? 38 : 34;
-        strength = picked.isStorm ? 16.5 : 11;
+        strength = picked.isStorm ? 16.5 : picked.inStreet ? 12.5 : 11;
         spawnX = clearOfSinkZone(picked.x - thWidth * 0.5, thWidth, usableMin, usableMax);
       }
     }
@@ -1148,11 +1164,12 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       } else {
         pitchSink = racer.pitch * 2.8 * Math.max(0, 1 + racer.diveBoost / 12) + (-racer.diveBoost * 0.28);
       }
-      let targetVy = level.baseSink + pitchSink;
+      let targetVy = level.baseSink + pitchSink + getRidgeEffectAt(level, racer.x, racer.y);
       if (racer.activeThermal) {
-        const passiveLift = -2.0;
-        const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength : 0;
-        targetVy = passiveLift + turnLift;
+        const coreFactor = getThermalCoreFactor(racer, racer.activeThermal);
+        const passiveLift = -2.0 * coreFactor;
+        const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength * coreFactor : 0;
+        targetVy = passiveLift + turnLift + getRidgeEffectAt(level, racer.x, racer.y);
       } else if (racer.activeSink) {
         targetVy += racer.activeSink.strength;
       }
@@ -1664,6 +1681,9 @@ function render() {
     drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
   }
   drawTerrain(ctx, level, camX, graphicsStyle);
+  if (state === 'title' || !varioMode) {
+    drawRidgeWisps(ctx, level, camX, elapsed, getWindAt);
+  }
   drawDustDevils(ctx, level.dustDevils, camX, elapsed);
   drawClouds(ctx, level.clouds, camX, elapsed, graphicsStyle);
 

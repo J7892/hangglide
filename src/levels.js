@@ -113,34 +113,48 @@ export function buildLevel(levelIndex, diff = DIFFICULTIES[1]) {
   const goalWidth = 80;
   const finishX = CLIFF_X + 36;
 
-  // Clouds are all at the same height at the top (CLOUD_Y); random subset become storm clouds
+  // Clouds are all at the same height at the top (CLOUD_Y); include a "cloud street" and random storm clouds
   const clouds = [];
   const totalClouds = 14 + levelIndex * 2;
   const spacing = (goalX - 110) / totalClouds;
-  const stormTarget = Math.max(2, Math.min(totalClouds - 2, def.stormCount + diff.stormDelta));
 
-  // Pick random cloud indices (skipping index 0 right over the launch cliff)
+  // Pick a 3-cloud "cloud street" cluster somewhere along the middle of the course
+  const streetStartIdx = 2 + Math.floor(rng() * Math.max(2, totalClouds - 6));
+  const streetSet = new Set([streetStartIdx, streetStartIdx + 1, streetStartIdx + 2]);
+  const streetAnchorX = 110 + streetStartIdx * spacing;
+
+  // Pick random cloud indices for storm clouds (skipping index 0 and cloud street)
   const candidateIndices = [];
-  for (let i = 1; i < totalClouds; i++) candidateIndices.push(i);
+  for (let i = 1; i < totalClouds; i++) {
+    if (!streetSet.has(i)) candidateIndices.push(i);
+  }
   for (let i = candidateIndices.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [candidateIndices[i], candidateIndices[j]] = [candidateIndices[j], candidateIndices[i]];
   }
+  const stormTarget = Math.max(2, Math.min(candidateIndices.length, def.stormCount + diff.stormDelta));
   const stormSet = new Set(candidateIndices.slice(0, stormTarget));
 
   for (let i = 0; i < totalClouds; i++) {
-    const cx = 110 + i * spacing + (rng() - 0.5) * spacing * 0.65;
+    const inStreet = streetSet.has(i);
+    const streetOffset = (i - streetStartIdx) * 68;
+    const cx = inStreet
+      ? streetAnchorX + streetOffset
+      : 110 + i * spacing + (rng() - 0.5) * spacing * 0.65;
     const isStorm = stormSet.has(i);
+    const phase = rng() * Math.PI * 2;
     clouds.push({
-      x: Math.round(cx),
+      x: Math.round(Math.min(goalX - 30, Math.max(95, cx))),
       y: CLOUD_Y,
-      width: 34 + Math.floor(rng() * 14),
+      width: (inStreet ? 38 : 34) + Math.floor(rng() * 12),
       height: 14,
-      speedX: (rng() - 0.5) * 4,
+      speedX: (rng() - 0.5) * 3.5,
       isStorm,
+      inStreet,
       darkness: isStorm ? rng() * 0.25 : 0,
-      cycleSpeed: isStorm ? 0.08 + rng() * 0.06 : 0,
-      phase: rng() * Math.PI * 2,
+      maturity: inStreet ? 0.9 : 0.4 + rng() * 0.6,
+      cycleSpeed: isStorm ? 0.08 + rng() * 0.06 : 0.035 + rng() * 0.025,
+      phase,
       dangerRadius: 36,
     });
   }
@@ -188,6 +202,32 @@ export function getWindAt(level, x) {
   const seed = level.windSeed || 0;
   const gust = Math.round(Math.sin(x * 0.0045 + seed) * 4);
   return Math.max(-12, Math.min(12, base + gust));
+}
+
+export function getRidgeEffectAt(level, x, y) {
+  if (!level.mountains || level.mountains.length === 0) return 0;
+  for (const m of level.mountains) {
+    const dx = x - m.x;
+    if (Math.abs(dx) > m.halfW) continue;
+    const slopeY = GROUND_Y - (GROUND_Y - m.peakY) * (1 - Math.abs(dx) / m.halfW);
+    const heightAboveSlope = slopeY - y;
+    // Lift/rotor envelope extends from slope up to ~38px above the ridge
+    if (heightAboveSlope < 0 || heightAboveSlope > 44 || y < m.peakY - 34) continue;
+
+    const wind = getWindAt(level, m.x);
+    if (Math.abs(wind) < 1) continue;
+
+    const isWindward = (wind > 0 && dx <= 0) || (wind < 0 && dx >= 0);
+    const prox = Math.max(0, 1 - heightAboveSlope / 44);
+    const slopeStrength = 0.4 + 0.6 * (1 - Math.abs(dx) / m.halfW);
+    if (isWindward) {
+      // Updraft (negative vy) on windward slope
+      return -(1.4 + Math.abs(wind) * 0.72) * prox * slopeStrength;
+    }
+    // Mild leeward sink (positive vy) on downwind slope
+    return (0.9 + Math.abs(wind) * 0.4) * prox * slopeStrength;
+  }
+  return 0;
 }
 
 export function sampleTerrainHeight(x, mountains = []) {
