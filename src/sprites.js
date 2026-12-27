@@ -179,15 +179,6 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal) {
   }
 }
 
-export function drawWindStreaks(ctx, streaks, camX) {
-  ctx.fillStyle = C64.CYAN;
-  for (const s of streaks) {
-    const sx = Math.round(s.x - camX);
-    if (sx < -6 || sx > SCREEN_W + 6) continue;
-    ctx.fillRect(sx, Math.round(s.y), s.len, 1);
-  }
-}
-
 export function drawClouds(ctx, clouds, camX, time) {
   for (const cloud of clouds) {
     const cx = Math.round(cloud.x - camX);

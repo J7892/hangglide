@@ -20,7 +20,6 @@ import {
   drawThermals,
   drawSinkZones,
   drawDustDevils,
-  drawWindStreaks,
   drawClouds,
   drawLightningBolt,
   drawWreckage,
@@ -94,7 +93,6 @@ let summaryTitle = '';
 let summaryColor = C64.YELLOW;
 let summaryReason = '';
 let netSyncTimer = 0;
-let windStreaks = [];
 
 // 2P Turn Match-Up state
 let turnPlayer = 1;
@@ -217,32 +215,6 @@ function seedHazards() {
       reveal: 1,
       life: 20 + Math.random() * 10,
     });
-  }
-}
-
-function seedWindStreaks() {
-  windStreaks = [];
-  for (let i = 0; i < 16; i++) {
-    windStreaks.push({
-      x: Math.random() * SCREEN_W,
-      y: MIN_FLIGHT_Y + 8 + Math.random() * (GROUND_Y - MIN_FLIGHT_Y - 20),
-      len: Math.random() > 0.5 ? 3 : 2,
-    });
-  }
-}
-
-function updateWindStreaks(dt) {
-  if (windStreaks.length === 0) seedWindStreaks();
-  for (const s of windStreaks) {
-    const w = getWindAt(level, s.x);
-    s.x += w * 4.2 * dt;
-    if (s.x < camX - 8) {
-      s.x = camX + SCREEN_W + Math.random() * 8;
-      s.y = MIN_FLIGHT_Y + 8 + Math.random() * (GROUND_Y - MIN_FLIGHT_Y - 20);
-    } else if (s.x > camX + SCREEN_W + 8) {
-      s.x = camX - Math.random() * 8;
-      s.y = MIN_FLIGHT_Y + 8 + Math.random() * (GROUND_Y - MIN_FLIGHT_Y - 20);
-    }
   }
 }
 
@@ -1246,7 +1218,6 @@ function handleFinishOrCrash(p1Status, p2Status) {
 
 function updatePlaying(dt) {
   updateClouds(dt);
-  updateWindStreaks(dt);
   const isGuestNet = gameMode === 'net_2p' && netManager.role === 'guest';
   if (!isGuestNet) {
     updateThermalsAndHazards(dt);
@@ -1452,7 +1423,6 @@ function render() {
   ctx.clearRect(0, 0, SCREEN_W, SCREEN_H);
 
   drawBackground(ctx, level, camX);
-  drawWindStreaks(ctx, windStreaks, camX);
   if (state === 'title' || !varioMode) {
     drawSinkZones(ctx, level.sinkZones, camX, elapsed);
     drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal);
@@ -1620,7 +1590,6 @@ function loop(now) {
     elapsed += dt;
     camX = (camX + 14 * dt) % (level.length - SCREEN_W);
     updateClouds(dt);
-    updateWindStreaks(dt);
   } else if (state === 'playing') {
     elapsed += dt;
     physicsAcc += dt;
