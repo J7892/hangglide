@@ -77,6 +77,7 @@ let selectedDiffIdx = 1; // 0: EASY, 1: MEDIUM, 2: HARD
 let gameMode = ALL_GAME_MODES[0].id;
 let varioMode = false;
 let varioBeepTimer = 0;
+let endlessMode = false; // false: 3-race competition (default), true: endless courses
 let graphicsStyle = 'modern'; // 'modern' | 'c64'
 
 function applyCanvasResolution() {
@@ -366,6 +367,15 @@ function startNewGame() {
 
 function startNextLevel() {
   levelIndex += 1;
+  if (!endlessMode && levelIndex >= LEVELS.length) {
+    state = 'victory';
+    stateTimer = 0;
+    if (gameMode === 'net_2p' && netManager.role === 'host') {
+      netManager.send({ t: 'victory' });
+    }
+    announce(`Champion! 3-race series complete! Elapsed Time ${formatTime(elapsedTime)}.`);
+    return;
+  }
   level = buildLevel(levelIndex, getDifficulty());
   seedHazards();
   thermalSpawnTimer = 2.0;
@@ -523,6 +533,11 @@ window.addEventListener('keydown', (e) => {
       sidAudio.playTurn();
       return;
     }
+    if (e.key === 'e' || e.key === 'E') {
+      endlessMode = !endlessMode;
+      sidAudio.playTurn();
+      return;
+    }
   }
 
   // Player 1 controls (Arrow keys; controls racer2 when acting as Network Guest!)
@@ -610,7 +625,7 @@ canvas.addEventListener('click', (e) => {
     const cx = ((e.clientX - rect.left) / rect.width) * SCREEN_W;
     const cy = ((e.clientY - rect.top) / rect.height) * SCREEN_H;
     const modes = getAvailableModes();
-    const lineCount = modes.length + (isMobileDevice() ? 3 : 4);
+    const lineCount = modes.length + (isMobileDevice() ? 4 : 5);
     const boxH = Math.max(122, 40 + lineCount * 12);
     const boxY = Math.max(HUD_H + 4, Math.round((SCREEN_H + HUD_H - boxH) / 2));
 
@@ -638,6 +653,13 @@ canvas.addEventListener('click', (e) => {
       const diffRowY = boxY + 33 + (modes.length + 1) * 12;
       if (cy >= diffRowY - 3 && cy <= diffRowY + 9) {
         selectedDiffIdx = (selectedDiffIdx + 1) % DIFFICULTIES.length;
+        sidAudio.playTurn();
+        canvas.focus();
+        return;
+      }
+      const seriesRowY = boxY + 33 + (modes.length + 2) * 12;
+      if (cy >= seriesRowY - 3 && cy <= seriesRowY + 9) {
+        endlessMode = !endlessMode;
         sidAudio.playTurn();
       }
     }
@@ -1612,10 +1634,14 @@ function render() {
       text: `DIFFICULTY: ${diff.label}`,
       color: diffColor,
     });
+    lines.push({
+      text: `SERIES: ${endlessMode ? 'ENDLESS' : '3-RACE'}`,
+      color: endlessMode ? C64.CYAN : C64.LIGHT_GREEN,
+    });
     if (isMobileDevice()) {
       lines.push({ text: 'TAP LINE: SET   GO: START', color: C64.CYAN });
     } else {
-      lines.push({ text: 'V: VARIO  D: DIFFICULTY', color: C64.CYAN });
+      lines.push({ text: 'V:VARIO  D:DIFF  E:SERIES', color: C64.CYAN });
       lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
     }
     drawOverlayBox('HANG GLIDER', lines, C64.YELLOW);
