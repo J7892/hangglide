@@ -49,6 +49,9 @@ const btnNetJoin = document.getElementById('btn-net-join');
 const btnNetCancel = document.getElementById('btn-net-cancel');
 const netCodeInput = document.getElementById('net-code-input');
 const netStatus = document.getElementById('net-status');
+const guideDialog = document.getElementById('guide-dialog');
+const btnGuideClose = document.getElementById('btn-guide-close');
+const btnGuideCloseTop = document.getElementById('btn-guide-close-top');
 
 const HIGH_SCORE_KEY = 'hangglider_c64_highscore';
 
@@ -554,8 +557,30 @@ function cycleMenuSetting(rowIdx, dir = 1) {
   return false;
 }
 
+function openGuideDialog() {
+  if (guideDialog && !guideDialog.open) {
+    sidAudio.playTurn();
+    guideDialog.showModal();
+  }
+}
+
+function closeGuideDialog() {
+  if (guideDialog && guideDialog.open) {
+    guideDialog.close();
+  }
+  canvas.focus();
+}
+
+if (btnGuideClose) btnGuideClose.addEventListener('click', closeGuideDialog);
+if (btnGuideCloseTop) btnGuideCloseTop.addEventListener('click', closeGuideDialog);
+if (guideDialog) {
+  guideDialog.addEventListener('click', (e) => {
+    if (e.target === guideDialog) closeGuideDialog();
+  });
+}
+
 window.addEventListener('keydown', (e) => {
-  if (netDialog && netDialog.open) return;
+  if ((netDialog && netDialog.open) || (guideDialog && guideDialog.open)) return;
 
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
     e.preventDefault();
@@ -606,6 +631,10 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'e' || e.key === 'E') {
       endlessMode = !endlessMode;
       sidAudio.playTurn();
+      return;
+    }
+    if (e.key === '?') {
+      openGuideDialog();
       return;
     }
   }
@@ -702,6 +731,12 @@ canvas.addEventListener('click', (e) => {
     const lineCount = modes.length + (isMobileDevice() ? 4 : 5);
     const boxH = Math.max(122, 40 + lineCount * 12);
     const boxY = Math.max(HUD_H + 4, Math.round((SCREEN_H + HUD_H - boxH) / 2));
+
+    // Top-right [?] User Guide button inside the main menu box
+    if (cx >= SCREEN_W - 48 && cx <= SCREEN_W - 26 && cy >= boxY + 4 && cy <= boxY + 24) {
+      openGuideDialog();
+      return;
+    }
 
     if (cx >= 28 && cx <= SCREEN_W - 28) {
       for (let i = 0; i < modes.length; i++) {
@@ -1899,6 +1934,18 @@ function render() {
       lines.push({ text: 'P1:ARROWS  P2:WASD  SPACE:GO', color: C64.YELLOW });
     }
     drawOverlayBox('HANG GLIDER', lines, C64.YELLOW);
+
+    // Draw clickable [?] User Guide button in the top-right corner of the main menu box
+    const boxH = Math.max(122, 40 + lines.length * 12);
+    const boxY = Math.max(HUD_H + 4, Math.round((SCREEN_H + HUD_H - boxH) / 2));
+    const qx = SCREEN_W - 44;
+    const qy = boxY + 8;
+    ctx.fillStyle = C64.BLUE;
+    ctx.fillRect(qx, qy, 14, 13);
+    ctx.strokeStyle = C64.CYAN;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(qx + 0.5, qy + 0.5, 13, 12);
+    drawPixelText(ctx, '?', qx + 7, qy + 3, C64.YELLOW, 1, 'center');
   } else if (state === 'paused') {
     drawOverlayBox('PAUSED', [{ text: 'PRESS SPACE TO RESUME', color: C64.CYAN }]);
   } else if (state === 'turn_handoff') {

@@ -76,6 +76,63 @@
       </div>
     </dialog>
 
+    <dialog id="guide-dialog" class="net-dialog guide-dialog" aria-labelledby="guide-dialog-title">
+      <div class="net-dialog-inner guide-inner">
+        <div class="guide-header">
+          <h2 id="guide-dialog-title">HANG GLIDER — PILOT GUIDE</h2>
+          <button id="btn-guide-close-top" type="button" class="guide-close-x" aria-label="Close guide">✕</button>
+        </div>
+        <div class="guide-body">
+          <section class="guide-section">
+            <h3>OBJECTIVE</h3>
+            <p>Launch from the cliff, fly outbound around the <strong>Turn Pylon</strong>, and race back to the <strong>Start/Finish Pylon</strong> for the fastest elapsed time. Once you cross the finish pylon, the timer stops—land safely on the desert floor or the flat top of the launch cliff.</p>
+          </section>
+
+          <section class="guide-section">
+            <h3>FLIGHT CONTROLS</h3>
+            <ul>
+              <li><strong>Turn (← / → or A / D):</strong> Reverse heading. Turning back and forth inside a thermal triggers an extra climb boost.</li>
+              <li><strong>Dive (↓ or S):</strong> Pitch nose down to accelerate. The longer you dive, the more speed and momentum you build.</li>
+              <li><strong>Flare (↑ or W):</strong> Pitch up to slow down. Flaring out of a fast dive converts speed into a zoom-climb bump. Holding flare too long slows to stall speed (<code>AS:11</code>)—your wing will buffet as a warning before stalling into a ~1s nose-drop recovery.</li>
+              <li><strong>Shortcuts:</strong> <code>SPACE</code> Launch/Pause · <code>M</code> Mute · <code>G</code> Modern/Retro GFX · <code>?</code> Open Guide.</li>
+            </ul>
+          </section>
+
+          <section class="guide-section">
+            <h3>THERMALS (RISING AIR)</h3>
+            <p>Blue-and-white rising columns of warm air lift your glider. The bright white <strong>center core</strong> gives the strongest lift, while the outer edges are weaker. Most thermals form beneath clouds—watch for <strong>cloud streets</strong> (rows of aligned clouds) for consecutive lift, plus occasional open-sky "blue thermals." Listen for the whoosh when a new thermal forms nearby, and turn back and forth in the core to climb fast.</p>
+          </section>
+
+          <section class="guide-section">
+            <h3>SINK ZONES (SINKING AIR)</h3>
+            <p>Purple downward-moving columns represent sinking air that pulls your glider down rapidly. <strong>Tip:</strong> Dive (<code>↓</code>) to sprint through sink zones quickly instead of lingering in them.</p>
+          </section>
+
+          <section class="guide-section">
+            <h3>WIND &amp; RIDGE LIFT</h3>
+            <p>Check <code>WND</code> on the HUD (<code>&gt;</code> tailwind, <code>&lt;</code> headwind). When wind blows against the <strong>windward</strong> slope of a mountain, it creates rising <strong>ridge lift</strong> (shown by faint rising wisps) that helps you climb over peaks. The downwind (leeward) side produces sink.</p>
+          </section>
+
+          <section class="guide-section">
+            <h3>HAZARDS</h3>
+            <ul>
+              <li><strong>Storm Clouds &amp; Lightning:</strong> Black storm clouds generate the strongest thermals, but flying in the top half of the sky underneath one builds static charge until lightning strikes. Watch for pre-strike sparks and crackling—dive below halfway or sprint past.</li>
+              <li><strong>Dust Devils:</strong> Swirling yellow/orange desert vortices near the ground that toss your glider into a tumble.</li>
+              <li><strong>Mountains &amp; Cliff Face:</strong> Hitting a mountain slope or cliff face causes a crash (landing gently on the flat cliff top is safe).</li>
+            </ul>
+          </section>
+
+          <section class="guide-section">
+            <h3>HUD &amp; GAME MODES</h3>
+            <p><code>AS</code> is Airspeed, <code>GS</code> is Groundspeed, and the vertical speed arrow (<code>+</code>/<code>-</code>) shows climb/sink rate. In <strong>Vario Mode</strong>, thermals, sink, and the vertical speed readout are hidden—fly by audio variometer beeps (high/fast = climbing, low/slow = sinking). In <strong>Network 2P Race</strong>, the Host's Vario, Difficulty, and Series settings sync automatically to the Guest.</p>
+          </section>
+        </div>
+        <div class="net-footer">
+          <button id="btn-guide-close" type="button">CLOSE</button>
+        </div>
+      </div>
+    </dialog>
+
     <footer class="bezel-footer">
       <ul class="controls-legend">
         <li><kbd>SPACE</kbd> Launch / Pause</li>
