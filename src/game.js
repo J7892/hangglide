@@ -130,6 +130,7 @@ let summaryTitle = '';
 let summaryColor = C64.YELLOW;
 let summaryReason = '';
 let netSyncTimer = 0;
+let spectateTimer = 0;
 let impactPuffs = [];
 
 // 2P Turn Match-Up state
@@ -309,6 +310,7 @@ function resetAllRacers() {
   p2Keys.left = p2Keys.right = p2Keys.up = p2Keys.down = false;
   raceWinner = 0;
   camX = 0;
+  spectateTimer = 0;
   varioBeepTimer = 0;
   activeBolt = null;
   lightningFlash = 0;
@@ -1704,10 +1706,41 @@ function updatePlaying(dt) {
     }
   }
 
+  // In Network 2P, switch camera to follow the surviving player ~2s after local player dies/lands out
+  let spectating = false;
+  if (gameMode === 'net_2p') {
+    const localRacer = netManager.role === 'guest' ? racer2 : glider;
+    const remoteRacer = netManager.role === 'guest' ? glider : racer2;
+    const localOut = localRacer.state === 'crashed' || localRacer.state === 'landed';
+    const remoteAlive =
+      remoteRacer.state === 'flying' ||
+      remoteRacer.state === 'falling' ||
+      remoteRacer.state === 'crashing';
+    if (localOut && remoteAlive) {
+      const prevTimer = spectateTimer;
+      spectateTimer += dt;
+      if (spectateTimer >= 2.0) {
+        spectating = true;
+        if (prevTimer < 2.0) {
+          const watchLabel = netManager.role === 'guest' ? 'P1' : 'P2';
+          showBanner(`WATCHING ${watchLabel}`, 2.5);
+        }
+      }
+    } else {
+      spectateTimer = 0;
+    }
+  } else {
+    spectateTimer = 0;
+  }
+
   // Camera tracking
   let focusX = glider.x;
-  if (gameMode === 'net_2p' && netManager.role === 'guest') {
-    focusX = racer2.x;
+  if (gameMode === 'net_2p') {
+    if (spectating) {
+      focusX = netManager.role === 'guest' ? glider.x : racer2.x;
+    } else {
+      focusX = netManager.role === 'guest' ? racer2.x : glider.x;
+    }
   } else if (gameMode === '2p_sim') {
     if (glider.state === 'crashed' && racer2.state !== 'crashed') focusX = racer2.x;
     else if (racer2.state !== 'crashed') focusX = (glider.x + racer2.x) * 0.5;
@@ -1722,7 +1755,9 @@ function drawHud() {
   ctx.fillStyle = C64.LIGHT_BLUE;
   ctx.fillRect(0, HUD_H - 1, SCREEN_W, 1);
 
-  const hudRacer = gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
+  const isGuest = gameMode === 'net_2p' && netManager.role === 'guest';
+  const isSpectating = gameMode === 'net_2p' && spectateTimer >= 2.0;
+  const hudRacer = isSpectating ? (isGuest ? glider : racer2) : isGuest ? racer2 : glider;
   const airspeedVal =
     hudRacer.state === 'flying'
       ? Math.round(Math.max(11, 25 + hudRacer.diveBoost))
@@ -1847,7 +1882,7 @@ function render() {
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {
       if (racer2.state === 'crashing' || racer2.state === 'crashed') {
         drawWreckage(ctx, racer2, camX, true, graphicsStyle);
-      } else if (!racer2.finished) {
+      } else {
         drawGlider(ctx, racer2, camX, elapsed, true, graphicsStyle);
       }
     }
