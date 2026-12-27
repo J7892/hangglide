@@ -1223,7 +1223,7 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
       if (racer.pitch >= 0) {
         pitchSink = racer.pitch * (4.0 + racer.diveBoost * 0.12);
       } else if (racer.diveBoost >= 0) {
-        pitchSink = racer.pitch * (2.8 + racer.diveBoost * 1.1);
+        pitchSink = racer.pitch * (2.8 + racer.diveBoost * 0.73);
       } else {
         pitchSink = racer.pitch * 2.8 * Math.max(0, 1 + racer.diveBoost / 12) + (-racer.diveBoost * 0.28);
       }
