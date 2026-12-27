@@ -538,6 +538,24 @@ export function drawLightningBolt(ctx, x1, y1, x2, y2) {
   }
 }
 
+export function drawImpactPuffs(ctx, puffs, camX, style = 'modern') {
+  for (const p of puffs) {
+    const px = p.x - camX;
+    if (px < -12 || px > SCREEN_W + 12) continue;
+    const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+    if (style === 'modern') {
+      ctx.fillStyle = `rgba(235, 190, 145, ${alpha * 0.85})`;
+      ctx.beginPath();
+      ctx.arc(px, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = C64.LIGHT_RED;
+      const sz = Math.max(2, Math.round(p.r));
+      ctx.fillRect(Math.round(px - sz / 2), Math.round(p.y - sz / 2), sz, sz);
+    }
+  }
+}
+
 export function drawWreckage(ctx, glider, camX, isOpponent = false, style = 'modern') {
   const gx = Math.round(glider.x - camX);
   const gy = Math.round(glider.y);
