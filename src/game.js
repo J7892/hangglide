@@ -48,7 +48,6 @@ const netStatus = document.getElementById('net-status');
 const HIGH_SCORE_KEY = 'hangglider_c64_highscore';
 
 const ALL_GAME_MODES = [
-  { id: '1p_cpu', label: '1P VS CPU RACE', mobile: true },
   { id: '1p_time', label: '1P ELAPSED TIME', mobile: true },
   { id: 'net_2p', label: 'NETWORK 2P RACE', mobile: true },
   { id: '2p_sim', label: '2P SIMULTANEOUS', mobile: false },
@@ -127,7 +126,7 @@ function createRacer(offsetX = -2) {
 }
 
 const glider = createRacer(-2);
-const racer2 = createRacer(-8); // Used for CPU in 1p_cpu or P2 in 2p_sim
+const racer2 = createRacer(-8); // Used for P2 in 2p_sim and net_2p
 
 function announce(msg) {
   if (msg !== lastAnnouncement) {
@@ -317,7 +316,7 @@ function launchRacers() {
   glider.vx = startVx;
   glider.vy = -4;
 
-  if (gameMode === '1p_cpu' || gameMode === '2p_sim' || gameMode === 'net_2p') {
+  if (gameMode === '2p_sim' || gameMode === 'net_2p') {
     racer2.state = 'flying';
     racer2.x = CLIFF_X + 4;
     racer2.y = CLIFF_Y - 12;
@@ -1026,241 +1025,6 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
   return 'ok';
 }
 
-function updateCpuOpponent(dt) {
-  if (
-    gameMode !== '1p_cpu' ||
-    racer2.finished ||
-    racer2.state === 'crashed' ||
-    racer2.state === 'landed'
-  ) {
-    return;
-  }
-
-  if (racer2.state === 'falling') {
-    racer2.vy = Math.min(95, racer2.vy + 110 * dt);
-    racer2.x += racer2.vx * dt;
-    racer2.y += racer2.vy * dt;
-    const terrainY = sampleTerrainHeight(racer2.x, level.mountains);
-    if (racer2.y + 5 >= terrainY) {
-      racer2.y = terrainY - 2;
-      racer2.vx = 0;
-      racer2.vy = 0;
-      racer2.state = 'crashed';
-      sidAudio.playCrash();
-      showBanner('CPU CRASHED!', 1.8);
-    }
-    return;
-  }
-
-  if (racer2.state !== 'flying') return;
-
-  if (racer2.turnTimer > 0) racer2.turnTimer = Math.max(0, racer2.turnTimer - dt);
-  if (racer2.thermalBoost > 0) racer2.thermalBoost = Math.max(0, racer2.thermalBoost - dt);
-
-  const raceDir = racer2.leg === 'out' ? 1 : -1;
-  const targetX = racer2.leg === 'out' ? level.pylonX : level.finishX;
-  const distToTarget = Math.abs(targetX - racer2.x);
-
-  // Check if CPU is inside a visible thermal
-  let cpuThermal = null;
-  for (const th of level.thermals) {
-    if (
-      th.visible &&
-      racer2.x >= th.x - 4 &&
-      racer2.x <= th.x + th.width + 4 &&
-      racer2.y >= th.topY &&
-      racer2.y <= th.bottomY
-    ) {
-      cpuThermal = th;
-      break;
-    }
-  }
-
-  // Check if CPU is inside a sink zone
-  let cpuSink = null;
-  for (const sz of level.sinkZones) {
-    if (
-      racer2.x >= sz.x - 2 &&
-      racer2.x <= sz.x + sz.width + 2 &&
-      racer2.y >= sz.topY &&
-      racer2.y <= sz.bottomY
-    ) {
-      cpuSink = sz;
-      break;
-    }
-  }
-
-  // Check black storm cloud threat overhead
-  let underBlackCloud = null;
-  if (racer2.y <= CLIFF_Y) {
-    for (const cloud of level.clouds) {
-      if (!cloud.isStorm || cloud.darkness < 0.72) continue;
-      if (Math.abs(racer2.x - cloud.x) <= cloud.width * 0.65) {
-        underBlackCloud = cloud;
-        break;
-      }
-    }
-  }
-
-  // Check if CPU can make final glide to target without hitting any mountain
-  const groundSpeedEst = Math.max(10, 26 + raceDir * getWindAt(level, racer2.x));
-  const glideSinkNeeded = (distToTarget / groundSpeedEst) * level.baseSink + 14;
-  let mountainBlocks = false;
-  if (level.mountains) {
-    for (const m of level.mountains) {
-      const between = raceDir > 0 ? (m.x > racer2.x - m.halfW && m.x < targetX) : (m.x < racer2.x + m.halfW && m.x > targetX);
-      if (between && racer2.y > m.peakY - 16) {
-        mountainBlocks = true;
-        break;
-      }
-    }
-  }
-  const canFinalGlide = !mountainBlocks && GROUND_Y - racer2.y >= glideSinkNeeded;
-
-  // Check dust devil ahead
-  let dustDevilLow = false;
-  for (const dd of level.dustDevils) {
-    if (Math.abs(dd.x - racer2.x) < 55 && racer2.y > GROUND_Y - dd.height - 14) {
-      dustDevilLow = true;
-      break;
-    }
-  }
-
-  // Energy-management decision: dodge storm -> final glide -> climb in thermal -> cruise
-  let desiredFacing = raceDir;
-  let desiredPitch = 0;
-
-  if (underBlackCloud) {
-    // Escape storm cloud: dive below halfway and sprint clear
-    desiredFacing = racer2.x >= underBlackCloud.x ? 1 : -1;
-    desiredPitch = 1;
-  } else if (canFinalGlide) {
-    // Final glide straight to pylon/finish; dive if plenty of spare altitude
-    desiredFacing = raceDir;
-    const spareAlt = GROUND_Y - racer2.y - glideSinkNeeded;
-    desiredPitch = spareAlt > 28 || cpuSink ? 1 : 0;
-  } else {
-    const wantsClimb = mountainBlocks || dustDevilLow || racer2.y > 96;
-    if (cpuThermal && (wantsClimb || racer2.y > 68)) {
-      // S-turn smoothly inside the thermal column
-      const center = cpuThermal.x + cpuThermal.width * 0.5;
-      if (racer2.x > center + 9) desiredFacing = -1;
-      else if (racer2.x < center - 9) desiredFacing = 1;
-      else desiredFacing = racer2.facing;
-      desiredPitch = -1; // Flare to stay in lift
-    } else if (wantsClimb) {
-      // Seek nearest visible thermal that isn't under a black cloud
-      let bestTh = null;
-      let bestScore = Infinity;
-      for (const th of level.thermals) {
-        if (!th.visible) continue;
-        const thCenter = th.x + th.width * 0.5;
-        const dist = Math.abs(thCenter - racer2.x);
-        if (dist > 180) continue;
-        const towardGoalPenalty = (thCenter - racer2.x) * raceDir < -40 ? 45 : 0;
-        if (dist + towardGoalPenalty < bestScore) {
-          bestScore = dist + towardGoalPenalty;
-          bestTh = th;
-        }
-      }
-      if (bestTh) {
-        desiredFacing = bestTh.x + bestTh.width * 0.5 >= racer2.x ? 1 : -1;
-      }
-    }
-    if (cpuSink && !cpuThermal) {
-      desiredPitch = 1; // Speed-to-fly: dive through sink
-    }
-  }
-
-  if (desiredFacing !== racer2.facing) {
-    racer2.facing = desiredFacing;
-    racer2.turnTimer = 0.22;
-    if (cpuThermal) {
-      racer2.thermalBoost = 1.4;
-      racer2.vy = Math.min(racer2.vy, -8.5);
-    }
-  }
-
-  const cpuPitchRate = desiredPitch === 0 ? 2.8 : 5.5;
-  racer2.pitch += (desiredPitch - racer2.pitch) * Math.min(1, dt * cpuPitchRate);
-  if (desiredPitch === 0 && Math.abs(racer2.pitch) < 0.01) racer2.pitch = 0;
-
-  if (desiredPitch > 0) {
-    racer2.diveBoost = Math.min(24, racer2.diveBoost + 9.5 * dt);
-  } else if (desiredPitch < 0) {
-    racer2.diveBoost = Math.max(0, racer2.diveBoost - 16 * dt);
-  } else {
-    racer2.diveBoost = Math.max(0, racer2.diveBoost - 6.5 * dt);
-  }
-
-  const airspeed = 25 + racer2.diveBoost + (racer2.pitch < 0 ? racer2.pitch * 6 : 0);
-  const turnSlowdown = racer2.turnTimer > 0 ? 0.4 : 1;
-  const targetVx = racer2.facing * airspeed * turnSlowdown + getWindAt(level, racer2.x);
-  racer2.vx += (targetVx - racer2.vx) * Math.min(1, dt * 4.5);
-
-  const cpuPitchSink = racer2.pitch >= 0 ? racer2.pitch * (4.0 + racer2.diveBoost * 0.12) : racer2.pitch * 1.5;
-  let targetVy = level.baseSink + cpuPitchSink;
-  if (cpuThermal) {
-    targetVy = -2.0 + (racer2.thermalBoost > 0 ? -cpuThermal.strength : 0);
-  } else if (cpuSink) {
-    targetVy += cpuSink.strength;
-  }
-  racer2.vy += (targetVy - racer2.vy) * Math.min(1, dt * 3.8);
-
-  racer2.x = Math.max(16, Math.min(level.length - 16, racer2.x + racer2.vx * dt));
-  racer2.y = Math.max(MIN_FLIGHT_Y, racer2.y + racer2.vy * dt);
-
-  // CPU lightning hazard
-  if (underBlackCloud) {
-    racer2.staticCharge += dt / level.chargeDuration;
-    if (racer2.staticCharge >= 1) {
-      racer2.staticCharge = 1;
-      racer2.state = 'falling';
-      racer2.vy = 14;
-      racer2.vx *= 0.3;
-      lightningFlash = 0.35;
-      activeBolt = {
-        x1: underBlackCloud.x,
-        y1: underBlackCloud.y + 4,
-        x2: racer2.x,
-        y2: racer2.y,
-        timer: 0.42,
-      };
-      sidAudio.playLightningStrike();
-      showBanner('CPU STRUCK BY LIGHTNING!', 1.8);
-      return;
-    }
-  } else {
-    racer2.staticCharge = Math.max(0, racer2.staticCharge - dt * 0.85);
-  }
-
-  // CPU crashes if it hits a dust devil
-  for (const dd of level.dustDevils) {
-    if (Math.abs(racer2.x - dd.x) < 11 && racer2.y >= GROUND_Y - dd.height) {
-      racer2.state = 'falling';
-      racer2.vy = -24;
-      racer2.vx = (racer2.x >= dd.x ? 1 : -1) * 16;
-      sidAudio.playTurn();
-      showBanner('CPU CAUGHT IN DUST DEVIL!', 1.8);
-      return;
-    }
-  }
-
-  // CPU lands if it sinks to the desert floor or mountain slope
-  if (racer2.y + 5 >= sampleTerrainHeight(racer2.x, level.mountains)) {
-    racer2.state = 'landed';
-    showBanner('CPU LANDED SHORT!', 1.8);
-    return;
-  }
-
-  if (racer2.leg === 'out' && racer2.x >= level.pylonX - 8) {
-    racer2.leg = 'back';
-  } else if (racer2.leg === 'back' && racer2.x <= level.finishX + 6) {
-    racer2.finished = true;
-    showBanner('CPU FINISHED FIRST!', 2.2);
-  }
-}
-
 function beginPlayer2Turn() {
   turnPlayer = 2;
   elapsedTime = 0;
@@ -1369,11 +1133,10 @@ function handleFinishOrCrash(p1Status, p2Status) {
     return;
   }
 
-  // 1P modes (1p_cpu, 1p_time)
+  // 1P Elapsed Time mode
   if (p1Status === 'finished') {
-    const beatCpu = gameMode === '1p_cpu' && !racer2.finished;
     const altBonus = Math.max(0, Math.round((GROUND_Y - glider.y) * 4));
-    score += 500 + altBonus + (beatCpu ? 300 : 0);
+    score += 500 + altBonus;
     saveHighScore();
     sidAudio.playGoalFanfare();
     state = 'level_clear';
@@ -1414,7 +1177,6 @@ function updatePlaying(dt) {
   if (glider.state === 'ready' && (!isGuestNet || racer2.state === 'ready')) return;
 
   elapsedTime += dt;
-  updateCpuOpponent(dt);
 
   let p1Status = 'ok';
   let p2Status = 'ok';
@@ -1610,7 +1372,7 @@ function render() {
   drawClouds(ctx, level.clouds, camX, elapsed);
 
   if (state !== 'title') {
-    if (gameMode === '1p_cpu' || gameMode === '2p_sim' || gameMode === 'net_2p') {
+    if (gameMode === '2p_sim' || gameMode === 'net_2p') {
       if (racer2.state === 'crashing' || racer2.state === 'crashed') {
         drawWreckage(ctx, racer2, camX, true);
       } else if (!racer2.finished) {
@@ -1723,9 +1485,7 @@ function render() {
         C64.LIGHT_GREEN
       );
     } else {
-      const resText = gameMode === '1p_cpu'
-        ? (racer2.finished ? 'CPU FINISHED FIRST' : 'YOU WON THE MATCH!')
-        : `ELAPSED TIME: ${formatTime(elapsedTime)}`;
+      const resText = `ELAPSED TIME: ${formatTime(elapsedTime)}`;
       drawOverlayBox(
         'COURSE CLEAR!',
         [
