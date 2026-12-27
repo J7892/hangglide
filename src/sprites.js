@@ -127,36 +127,77 @@ export function drawTerrain(ctx, level, camX, style = 'modern') {
       ctx.fillRect(x + 9, GROUND_Y + 8, 5, 1);
     }
 
-    // 16-bit shaded desert mountains
+    // 16-bit rugged desert mountains (natural multi-ridge silhouettes, not pyramids)
     if (level.mountains) {
       for (const m of level.mountains) {
         const mx = m.x - camX;
-        if (mx + m.halfW < -10 || mx - m.halfW > SCREEN_W + 10) continue;
+        if (mx + m.halfW < -14 || mx - m.halfW > SCREEN_W + 14) continue;
 
-        // Shadowed right slope
-        ctx.fillStyle = '#732b1f';
+        const h = GROUND_Y - m.peakY;
+        const hw = m.halfW;
+        // Craggy multi-peak mountain profile
+        const pts = [
+          [mx - hw * 1.05, GROUND_Y],
+          [mx - hw * 0.72, GROUND_Y - h * 0.34],
+          [mx - hw * 0.48, GROUND_Y - h * 0.56],
+          [mx - hw * 0.30, GROUND_Y - h * 0.52],
+          [mx - hw * 0.08, m.peakY + 3],
+          [mx + hw * 0.02, m.peakY],
+          [mx + hw * 0.22, GROUND_Y - h * 0.72],
+          [mx + hw * 0.38, GROUND_Y - h * 0.78],
+          [mx + hw * 0.62, GROUND_Y - h * 0.45],
+          [mx + hw * 0.85, GROUND_Y - h * 0.22],
+          [mx + hw * 1.05, GROUND_Y],
+        ];
+
+        // Base shadowed rock mass
+        ctx.fillStyle = '#6b271c';
         ctx.beginPath();
-        ctx.moveTo(mx - m.halfW, GROUND_Y);
-        ctx.lineTo(mx, m.peakY);
-        ctx.lineTo(mx + m.halfW, GROUND_Y);
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i][0], pts[i][1]);
+        }
         ctx.closePath();
         ctx.fill();
 
-        // Sunlit left face
-        ctx.fillStyle = '#bd5437';
+        // Sunlit left-facing slopes & shoulders
+        ctx.fillStyle = '#b54e34';
         ctx.beginPath();
-        ctx.moveTo(mx - m.halfW, GROUND_Y);
-        ctx.lineTo(mx, m.peakY);
-        ctx.lineTo(mx - m.halfW * 0.1, GROUND_Y);
+        ctx.moveTo(pts[0][0], GROUND_Y);
+        ctx.lineTo(pts[1][0], pts[1][1]);
+        ctx.lineTo(pts[2][0], pts[2][1]);
+        ctx.lineTo(pts[3][0], pts[3][1]);
+        ctx.lineTo(pts[4][0], pts[4][1]);
+        ctx.lineTo(pts[5][0], pts[5][1]);
+        ctx.lineTo(mx - hw * 0.08, GROUND_Y - h * 0.45);
+        ctx.lineTo(mx - hw * 0.22, GROUND_Y);
         ctx.closePath();
         ctx.fill();
 
-        // Rocky ridge highlight
-        ctx.fillStyle = '#e3875b';
+        // Secondary sunlit sub-peak face on the right shoulder
+        ctx.fillStyle = '#9c402a';
         ctx.beginPath();
-        ctx.moveTo(mx - m.halfW * 0.35, GROUND_Y - (GROUND_Y - m.peakY) * 0.65);
-        ctx.lineTo(mx, m.peakY);
-        ctx.lineTo(mx - 2, m.peakY + 4);
+        ctx.moveTo(pts[6][0], pts[6][1]);
+        ctx.lineTo(pts[7][0], pts[7][1]);
+        ctx.lineTo(mx + hw * 0.28, GROUND_Y - h * 0.25);
+        ctx.lineTo(mx + hw * 0.10, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Warm ochre sunlit ridge highlights
+        ctx.fillStyle = '#e08558';
+        ctx.beginPath();
+        ctx.moveTo(pts[2][0], pts[2][1]);
+        ctx.lineTo(pts[2][0] + 6, pts[2][1] + 5);
+        ctx.lineTo(pts[1][0] + 4, pts[1][1] + 4);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(pts[5][0], pts[5][1]);
+        ctx.lineTo(pts[4][0], pts[4][1]);
+        ctx.lineTo(mx - hw * 0.10, GROUND_Y - h * 0.65);
+        ctx.lineTo(mx - hw * 0.02, GROUND_Y - h * 0.55);
         ctx.closePath();
         ctx.fill();
       }
