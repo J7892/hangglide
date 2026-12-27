@@ -87,6 +87,7 @@ export function drawPixelText(ctx, text, x, y, color = C64.WHITE, scale = 1, ali
 
   const renderPass = (ox, oy, fill) => {
     ctx.fillStyle = fill;
+    ctx.beginPath();
     for (let i = 0; i < str.length; i++) {
       const glyph = FONT_5X7[str[i]] || FONT_5X7[' '];
       const gx = startX + i * charW + ox;
@@ -95,11 +96,12 @@ export function drawPixelText(ctx, text, x, y, color = C64.WHITE, scale = 1, ali
         if (!rowBits) continue;
         for (let c = 0; c < 5; c++) {
           if (rowBits & (16 >> c)) {
-            ctx.fillRect(gx + c * scale, startY + r * scale + oy, scale, scale);
+            ctx.rect(gx + c * scale, startY + r * scale + oy, scale, scale);
           }
         }
       }
     }
+    ctx.fill();
   };
 
   if (shadowColor) {

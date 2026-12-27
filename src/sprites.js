@@ -1,16 +1,33 @@
 import { C64 } from './palette.js';
 import { CLIFF_X, CLIFF_Y, GROUND_Y, HUD_H, SCREEN_H, SCREEN_W } from './levels.js';
 
-export function drawBackground(ctx, level, camX, style = 'modern') {
-  if (style === 'modern') {
-    // 16-bit SNES-style sky gradient + warm desert horizon
+const gradientCache = new WeakMap();
+
+function getCachedGradients(ctx, levelId) {
+  let entry = gradientCache.get(ctx);
+  if (!entry) {
+    const desertGrad = ctx.createLinearGradient(0, GROUND_Y, 0, SCREEN_H);
+    desertGrad.addColorStop(0, '#c45238');
+    desertGrad.addColorStop(0.25, '#9e3b28');
+    desertGrad.addColorStop(1, '#6b2217');
+
+    const cliffGrad = ctx.createLinearGradient(0, CLIFF_Y, 0, GROUND_Y);
+    cliffGrad.addColorStop(0, '#c46a3b');
+    cliffGrad.addColorStop(0.4, '#8f4426');
+    cliffGrad.addColorStop(1, '#5e2816');
+
+    entry = { skies: {}, desertGrad, cliffGrad };
+    gradientCache.set(ctx, entry);
+  }
+  const skyKey = levelId === 1 ? 1 : (levelId === 2 ? 2 : 3);
+  if (!entry.skies[skyKey]) {
     const skyGrad = ctx.createLinearGradient(0, HUD_H, 0, GROUND_Y);
-    if (level.id === 1) {
+    if (skyKey === 1) {
       skyGrad.addColorStop(0, '#1e3c78');
       skyGrad.addColorStop(0.58, '#4a7ec7');
       skyGrad.addColorStop(0.86, '#93c4e8');
       skyGrad.addColorStop(1, '#f4c78e');
-    } else if (level.id === 2) {
+    } else if (skyKey === 2) {
       skyGrad.addColorStop(0, '#232c6b');
       skyGrad.addColorStop(0.55, '#6a529c');
       skyGrad.addColorStop(0.85, '#c9788e');
@@ -21,7 +38,19 @@ export function drawBackground(ctx, level, camX, style = 'modern') {
       skyGrad.addColorStop(0.85, '#8ad0c8');
       skyGrad.addColorStop(1, '#f5d293');
     }
-    ctx.fillStyle = skyGrad;
+    entry.skies[skyKey] = skyGrad;
+  }
+  return {
+    skyGrad: entry.skies[skyKey],
+    desertGrad: entry.desertGrad,
+    cliffGrad: entry.cliffGrad,
+  };
+}
+
+export function drawBackground(ctx, level, camX, style = 'modern') {
+  if (style === 'modern') {
+    // 16-bit SNES-style sky gradient + warm desert horizon
+    ctx.fillStyle = getCachedGradients(ctx, level.id).skyGrad;
     ctx.fillRect(0, HUD_H, SCREEN_W, SCREEN_H - HUD_H);
 
     // Far parallax ridge layer (slowest)
@@ -110,23 +139,21 @@ export function drawBackground(ctx, level, camX, style = 'modern') {
 export function drawTerrain(ctx, level, camX, style = 'modern') {
   if (style === 'modern') {
     // 16-bit rich red desert floor with warm gradient & sand ripples
-    const desertGrad = ctx.createLinearGradient(0, GROUND_Y, 0, SCREEN_H);
-    desertGrad.addColorStop(0, '#c45238');
-    desertGrad.addColorStop(0.25, '#9e3b28');
-    desertGrad.addColorStop(1, '#6b2217');
-    ctx.fillStyle = desertGrad;
+    ctx.fillStyle = getCachedGradients(ctx, level.id).desertGrad;
     ctx.fillRect(0, GROUND_Y, SCREEN_W, SCREEN_H - GROUND_Y);
 
     ctx.fillStyle = '#e07a52';
     ctx.fillRect(0, GROUND_Y, SCREEN_W, 1.5);
 
-    // Subtle scrolling sand ripples
+    // Subtle scrolling sand ripples (batched into one path)
     ctx.fillStyle = 'rgba(244, 178, 122, 0.35)';
     const rippleOff = -(((camX % 18) + 18) % 18);
+    ctx.beginPath();
     for (let x = rippleOff; x < SCREEN_W; x += 18) {
-      ctx.fillRect(x, GROUND_Y + 4, 6, 1);
-      ctx.fillRect(x + 9, GROUND_Y + 8, 5, 1);
+      ctx.rect(x, GROUND_Y + 4, 6, 1);
+      ctx.rect(x + 9, GROUND_Y + 8, 5, 1);
     }
+    ctx.fill();
 
     // 16-bit rugged desert mountains (natural multi-ridge silhouettes, not pyramids)
     if (level.mountains) {
@@ -208,11 +235,7 @@ export function drawTerrain(ctx, level, camX, style = 'modern') {
     const cliffRight = CLIFF_X - camX;
     if (cliffRight + 20 > 0) {
       const cliffLeft = Math.max(0, 0 - camX);
-      const cliffGrad = ctx.createLinearGradient(0, CLIFF_Y, 0, GROUND_Y);
-      cliffGrad.addColorStop(0, '#c46a3b');
-      cliffGrad.addColorStop(0.4, '#8f4426');
-      cliffGrad.addColorStop(1, '#5e2816');
-      ctx.fillStyle = cliffGrad;
+      ctx.fillStyle = getCachedGradients(ctx, level.id).cliffGrad;
       ctx.beginPath();
       ctx.moveTo(cliffLeft, GROUND_Y);
       ctx.lineTo(cliffLeft, CLIFF_Y);
@@ -343,58 +366,67 @@ export function drawTerrain(ctx, level, camX, style = 'modern') {
 }
 
 export function drawSinkZones(ctx, sinkZones, camX, time, style = 'modern') {
+  ctx.fillStyle = C64.PURPLE;
+  ctx.beginPath();
   for (const sz of sinkZones) {
     const sx = style === 'modern' ? sz.x - camX : Math.round(sz.x - camX);
     if (sx + sz.width < -10 || sx > SCREEN_W + 10) continue;
 
-    ctx.fillStyle = C64.PURPLE;
     for (let strand = 0; strand < 2; strand++) {
       const baseX = sx + 8 + strand * (sz.width - 16);
       for (let y = sz.topY; y < sz.bottomY; y += 6) {
         // Downward-moving squiggles for sink
         const wave = Math.sin((y * 0.16) - time * 5.0 + sz.phase + strand * 2) * 2;
         const px = style === 'modern' ? baseX + wave : Math.round(baseX + wave);
-        ctx.fillRect(px, y, 2, 3);
+        ctx.rect(px, y, 2, 3);
       }
     }
   }
+  ctx.fill();
 }
 
 export function drawDustDevils(ctx, dustDevils, camX, time, style = 'modern') {
-  for (const dd of dustDevils) {
-    const dx = style === 'modern' ? dd.x - camX : Math.round(dd.x - camX);
-    if (dx < -16 || dx > SCREEN_W + 16) continue;
+  for (let pass = 0; pass < 2; pass++) {
+    const wantYellow = pass === 0;
+    ctx.fillStyle = wantYellow ? C64.YELLOW : C64.ORANGE;
+    ctx.beginPath();
+    for (const dd of dustDevils) {
+      const dx = style === 'modern' ? dd.x - camX : Math.round(dd.x - camX);
+      if (dx < -16 || dx > SCREEN_W + 16) continue;
 
-    const h = dd.height;
-    for (let row = 0; row < h; row += 3) {
-      const t = row / h;
-      const halfW = Math.max(2, Math.round(2 + t * 8));
-      const wobble = Math.sin(time * 14 + row * 0.35 + dd.phase) * 2;
-      const px = style === 'modern' ? dx - halfW + wobble : Math.round(dx - halfW + wobble);
-      ctx.fillStyle = row % 6 === 0 ? C64.YELLOW : C64.ORANGE;
-      ctx.fillRect(px, GROUND_Y - row - 2, halfW * 2, 2);
+      const h = dd.height;
+      for (let row = wantYellow ? 0 : 3; row < h; row += 6) {
+        const t = row / h;
+        const halfW = Math.max(2, Math.round(2 + t * 8));
+        const wobble = Math.sin(time * 14 + row * 0.35 + dd.phase) * 2;
+        const px = style === 'modern' ? dx - halfW + wobble : Math.round(dx - halfW + wobble);
+        ctx.rect(px, GROUND_Y - row - 2, halfW * 2, 2);
+      }
     }
+    ctx.fill();
   }
 }
 
 export function drawRidgeWisps(ctx, level, camX, time, getWindFn) {
   if (!level.mountains) return;
+  ctx.fillStyle = 'rgba(180, 240, 255, 0.55)';
+  ctx.beginPath();
   for (const m of level.mountains) {
     const mx = m.x - camX;
     if (mx + m.halfW < -10 || mx - m.halfW > SCREEN_W + 10) continue;
     const wind = getWindFn(level, m.x);
     if (Math.abs(wind) < 1) continue;
     const side = wind > 0 ? -1 : 1; // Windward side
-    ctx.fillStyle = 'rgba(180, 240, 255, 0.55)';
     for (let i = 0; i < 3; i++) {
       const frac = 0.25 + i * 0.25;
       const wx = mx + side * m.halfW * frac;
       const slopeY = GROUND_Y - (GROUND_Y - m.peakY) * (1 - frac);
       const liftOff = ((time * 18 + i * 9) % 24);
       const wy = slopeY - 4 - liftOff;
-      ctx.fillRect(wx, wy, 1.5, 3);
+      ctx.rect(wx, wy, 1.5, 3);
     }
   }
+  ctx.fill();
 }
 
 export function drawThermals(ctx, thermals, camX, time, playerInThermal, style = 'modern') {
@@ -405,10 +437,10 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal, style =
 
     // Grow from bottom up as it fades in
     const growTop = th.bottomY - (th.bottomY - th.topY) * Math.min(1, th.reveal);
+    const isLit = playerInThermal === th;
 
     for (let strand = 0; strand < 3; strand++) {
       const baseX = sx + 6 + strand * Math.floor((th.width - 12) / 2);
-      const isLit = playerInThermal === th;
       const isCore = strand === 1;
       // Stronger/brighter core strand in the center, softer edge strands
       ctx.fillStyle = isLit
@@ -416,11 +448,13 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal, style =
         : (isCore ? C64.WHITE : C64.LIGHT_BLUE);
 
       const dotSize = isCore ? 2.4 : 1.6;
+      ctx.beginPath();
       for (let y = th.bottomY; y > growTop; y -= 4) {
         const wave = Math.sin((y * 0.14) + time * 5.5 + th.phase + strand * 1.7) * (isCore ? 2 : 3);
         const px = style === 'modern' ? baseX + wave : Math.round(baseX + wave);
-        ctx.fillRect(px, y, dotSize, 2);
+        ctx.rect(px, y, dotSize, 2);
       }
+      ctx.fill();
     }
   }
 }

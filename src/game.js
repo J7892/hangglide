@@ -891,6 +891,12 @@ netManager.onDisconnected = () => {
   }
 };
 
+function blendNetCoord(current, target) {
+  if (typeof target !== 'number') return current;
+  if (typeof current !== 'number' || Math.abs(target - current) > 18) return target;
+  return current + (target - current) * 0.45;
+}
+
 netManager.onMessage = (msg) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.t === 'init') {
@@ -934,8 +940,8 @@ netManager.onMessage = (msg) => {
     if (typeof msg.wind === 'number') level.windX = msg.wind;
     if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
     if (msg.p1) {
-      glider.x = msg.p1.x;
-      glider.y = msg.p1.y;
+      glider.x = blendNetCoord(glider.x, msg.p1.x);
+      glider.y = blendNetCoord(glider.y, msg.p1.y);
       glider.vx = msg.p1.vx ?? 0;
       glider.vy = msg.p1.vy ?? 0;
       glider.facing = msg.p1.f;
@@ -954,8 +960,8 @@ netManager.onMessage = (msg) => {
       level.dustDevils = msg.dd;
     }
   } else if (msg.t === 'p2' && netManager.role === 'host') {
-    racer2.x = msg.x;
-    racer2.y = msg.y;
+    racer2.x = blendNetCoord(racer2.x, msg.x);
+    racer2.y = blendNetCoord(racer2.y, msg.y);
     racer2.vx = msg.vx ?? 0;
     racer2.vy = msg.vy ?? 0;
     racer2.facing = msg.f;
