@@ -1627,6 +1627,34 @@ function drawHud() {
 
   if (varioMode) {
     drawPixelText(ctx, 'VARIO', 204, 4, C64.YELLOW, 1);
+  } else {
+    // Speed-to-Fly / Vertical Speed Indicator (hidden in Vario Mode)
+    const vs = hudRacer.state === 'flying' ? -hudRacer.vy : 0;
+    const vsAbs = Math.min(99, Math.round(Math.abs(vs)));
+    let vsColor = C64.LIGHT_GREY;
+    if (hudRacer.state === 'flying') {
+      if (vs >= 1.0) vsColor = vs >= 10 ? C64.WHITE : C64.LIGHT_GREEN;
+      else if (vs > -1.2) vsColor = C64.CYAN;
+      else if (vs <= -4.5) vsColor = C64.LIGHT_RED;
+      else vsColor = C64.YELLOW;
+    }
+    // Crisp 5x5 pixel arrow (up if climbing, down if sinking)
+    ctx.fillStyle = vsColor;
+    if (vs >= 0.5) {
+      ctx.fillRect(206, 4, 1, 1);
+      ctx.fillRect(205, 5, 3, 1);
+      ctx.fillRect(204, 6, 5, 1);
+      ctx.fillRect(206, 7, 1, 3);
+    } else if (hudRacer.state === 'flying') {
+      ctx.fillRect(206, 4, 1, 3);
+      ctx.fillRect(204, 7, 5, 1);
+      ctx.fillRect(205, 8, 3, 1);
+      ctx.fillRect(206, 9, 1, 1);
+    } else {
+      ctx.fillRect(204, 7, 4, 1);
+    }
+    const sign = vs >= 0.5 ? '+' : hudRacer.state === 'flying' && vs <= -0.5 ? '-' : ' ';
+    drawPixelText(ctx, `${sign}${String(vsAbs).padStart(2, '0')}`, 211, 4, vsColor, 1);
   }
 
   drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 316, 4, C64.LIGHT_GREY, 1, 'right');
