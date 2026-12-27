@@ -459,6 +459,66 @@ export function drawThermals(ctx, thermals, camX, time, playerInThermal, style =
   }
 }
 
+export function drawThermalBirds(ctx, thermals, camX, time, style = 'modern') {
+  for (const th of thermals) {
+    if (!th.visible || !th.hasBird) continue;
+    const sx = style === 'modern' ? th.x - camX : Math.round(th.x - camX);
+    if (sx + th.width < -16 || sx > SCREEN_W + 16) continue;
+
+    const angle = time * 1.95 + (th.birdPhase || 0);
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const bx = sx + th.width * 0.5 + sinA * (th.width * 0.36);
+
+    const span = Math.max(24, th.bottomY - th.topY - 18);
+    const climbFrac = ((th.birdAlt ?? 0.4) + time * 0.04) % 1;
+    const by = th.bottomY - 12 - climbFrac * span + Math.cos(angle * 2) * 1.4;
+
+    if (style === 'modern') {
+      ctx.save();
+      ctx.translate(bx, by);
+      // Bank into the turn at the edges of the circling orbit
+      const bankTilt = sinA * 0.38;
+      ctx.rotate(bankTilt);
+      const wingSpan = 4.2 + Math.abs(cosA) * 2.2;
+      const wingLift = -1.1 + Math.sin(time * 2.5 + (th.birdPhase || 0)) * 0.35;
+
+      // Swept soaring raptor wings
+      ctx.fillStyle = '#231915';
+      ctx.beginPath();
+      ctx.moveTo(0, 0.5);
+      ctx.quadraticCurveTo(-wingSpan * 0.55, wingLift - 1.1, -wingSpan, wingLift);
+      ctx.quadraticCurveTo(-wingSpan * 0.5, 0.3, -1.0, 0.8);
+      ctx.lineTo(0, 1.8); // Small fanned tail
+      ctx.lineTo(1.0, 0.8);
+      ctx.quadraticCurveTo(wingSpan * 0.5, 0.3, wingSpan, wingLift);
+      ctx.quadraticCurveTo(wingSpan * 0.55, wingLift - 1.1, 0, 0.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle warm highlight along the leading wing edge
+      ctx.strokeStyle = '#6b4d3b';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(-wingSpan * 0.85, wingLift + 0.1);
+      ctx.quadraticCurveTo(0, -1.2, wingSpan * 0.85, wingLift + 0.1);
+      ctx.stroke();
+
+      ctx.restore();
+    } else {
+      const px = Math.round(bx);
+      const py = Math.round(by);
+      const bank = sinA > 0.35 ? 1 : sinA < -0.35 ? -1 : 0;
+      ctx.fillStyle = C64.BLACK;
+      ctx.fillRect(px - 1, py, 3, 1);
+      ctx.fillRect(px - 3, py - 1 + bank, 2, 1);
+      ctx.fillRect(px + 2, py - 1 - bank, 2, 1);
+      ctx.fillStyle = C64.BROWN;
+      ctx.fillRect(px, py + 1, 1, 1);
+    }
+  }
+}
+
 export function drawClouds(ctx, clouds, camX, time, style = 'modern') {
   for (const cloud of clouds) {
     const cx = style === 'modern' ? cloud.x - camX : Math.round(cloud.x - camX);

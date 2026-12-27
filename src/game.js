@@ -21,6 +21,7 @@ import {
   drawTerrain,
   drawRidgeWisps,
   drawThermals,
+  drawThermalBirds,
   drawSinkZones,
   drawDustDevils,
   drawClouds,
@@ -202,6 +203,9 @@ function createThermalAt(tx, strength = 11, width = 34, immediate = false) {
     visible: immediate,
     reveal: immediate ? 1 : 0,
     life: 22 + Math.random() * 8,
+    hasBird: Math.random() < 0.5,
+    birdPhase: Math.random() * Math.PI * 2,
+    birdAlt: 0.2 + Math.random() * 0.55,
   };
 }
 
@@ -1870,6 +1874,8 @@ function render() {
   if (state === 'title' || !varioMode) {
     drawSinkZones(ctx, level.sinkZones, camX, elapsed, graphicsStyle);
     drawThermals(ctx, level.thermals, camX, elapsed, glider.activeThermal, graphicsStyle);
+  } else if (varioMode) {
+    drawThermalBirds(ctx, level.thermals, camX, elapsed, graphicsStyle);
   }
   drawTerrain(ctx, level, camX, graphicsStyle);
   if (state === 'title' || !varioMode) {
