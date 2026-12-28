@@ -1,10 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>HANG GLIDER</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <div class="rotate-overlay" role="status" aria-live="polite">
@@ -21,9 +20,11 @@
         <h1>HANG GLIDER</h1>
       </div>
       <div class="toolbar" role="toolbar" aria-label="Game controls">
-        <button id="btn-start" type="button">START / RESTART</button>
+        <button id="btn-start" type="button" aria-label="Start or restart">START</button>
         <button id="btn-pause" type="button" aria-pressed="false">PAUSE</button>
         <button id="btn-menu" type="button">MENU</button>
+        <button id="btn-wing" type="button" aria-pressed="false">WING: HANG GLIDER</button>
+        <button id="btn-units" type="button">MPH</button>
         <button id="btn-gfx" type="button" aria-pressed="false">GFX: MODERN</button>
         <button id="btn-sound" type="button" aria-pressed="false">SOUND: ON</button>
       </div>
@@ -31,13 +32,7 @@
 
     <main class="screen-housing">
       <div class="crt-frame">
-        <canvas
-          id="game-canvas"
-          width="320"
-          height="200"
-          tabindex="0"
-          aria-label="Hang Glider game screen. Use Left and Right arrow keys to turn the glider, Up and Down arrows to adjust pitch, and Space or Enter to launch."
-        ></canvas>
+        <canvas id="game-canvas" width="960" height="600" tabindex="0" aria-label="Hang Glider game screen. Use Left and Right arrow keys to turn the glider, Up and Down arrows to adjust pitch, and Space or Enter to launch." style="image-rendering: auto;"></canvas>
       </div>
 
       <div class="touch-controls" aria-label="Touch game controls">
@@ -93,9 +88,19 @@
             <ul>
               <li><strong>Turn (← / → or A / D):</strong> Reverse heading. Turning back and forth inside a thermal triggers an extra climb boost.</li>
               <li><strong>Dive (↓ or S):</strong> Pitch nose down to accelerate. The longer you dive, the more speed and momentum you build.</li>
-              <li><strong>Flare (↑ or W):</strong> Pitch up to slow down. Flaring out of a fast dive converts speed into a zoom-climb bump. Holding flare too long slows to stall speed (<code>AS:11</code>)—your wing will buffet as a warning before stalling into a ~1s nose-drop recovery.</li>
+              <li><strong>Flare (↑ or W):</strong> Pitch up to slow down. Flaring out of a fast dive converts speed into a zoom-climb bump. Holding flare too long slows to stall speed (18 MPH hang glider, 15 MPH paraglider)—your wing will buffet as a warning before stalling into a nose-drop recovery (~1s hang glider, ~1.5s paraglider, which also loses twice the height).</li>
               <li><strong>Shortcuts:</strong> <code>SPACE</code> Launch/Pause · <code>M</code> Mute · <code>G</code> Modern/Retro GFX · <code>?</code> Open Guide.</li>
             </ul>
+          </section>
+
+          <section class="guide-section">
+            <h3>CLASSIC OR SET SPEED CONTROLS</h3>
+            <p>Choose <strong>CONTROLS</strong> on the main menu (or press <code>C</code> there). <strong>Classic</strong> works as described above: speed returns to trim when you let go. With <strong>Set Speed</strong>, tap ↓ or ↑ to fly 1 MPH faster or slower, or hold to keep changing; the wing then holds that speed. Press <code>T</code>, or ↑ and ↓ together, for trim speed. Turning inside a thermal also returns you to trim. Faster flight sinks more, slowing down from a fast glide gains height, and slowing too much will stall the wing.</p>
+          </section>
+
+          <section class="guide-section">
+            <h3>CHOOSE YOUR WING</h3>
+            <p>Use the <strong>WING</strong> button to pick a wing before launch. The <strong>hang glider</strong> is faster, glides 12:1 and copes better with headwinds. The <strong>paraglider</strong> is slower and glides 10:1, but sinks more gently and climbs slightly better in thermals. Changing wings mid-flight takes effect at your next launch.</p>
           </section>
 
           <section class="guide-section">
@@ -124,7 +129,7 @@
 
           <section class="guide-section">
             <h3>HUD &amp; GAME MODES</h3>
-            <p><code>AS</code> is Airspeed, <code>GS</code> is Groundspeed, and the vertical speed arrow (<code>+</code>/<code>-</code>) shows climb/sink rate. In <strong>Vario Mode</strong>, thermals, sink, and the vertical speed readout are hidden—fly by audio variometer beeps (high/fast = climbing, low/slow = sinking) and watch for <strong>soaring birds</strong> circling in roughly half of the thermals. In <strong>Network 2P Race</strong>, the Host's Vario, Difficulty, and Series settings sync automatically to the Guest.</p>
+            <p><code>AS</code> is Airspeed, <code>GS</code> is Groundspeed (use the <strong>MPH / KM/H</strong> button to change units), and the vertical speed arrow (<code>+</code>/<code>-</code>) shows climb/sink rate. In <strong>Vario Mode</strong>, thermals, sink, and the vertical speed readout are hidden—fly by audio variometer beeps (high/fast = climbing, low/slow = sinking) and watch for <strong>soaring birds</strong> circling in roughly half of the thermals. In <strong>Network 2P Race</strong>, the Host's Vario, Difficulty, and Series settings sync automatically to the Guest.</p>
           </section>
         </div>
         <div class="net-footer">
@@ -143,7 +148,8 @@
     </footer>
   </div>
 
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script type="module" src="src/game.js?v=vario"></script>
-</body>
-</html>
+  <script src="./src/peerjs.min.js"></script>
+  <script type="module" src="./src/game.js"></script>
+
+
+</body></html>

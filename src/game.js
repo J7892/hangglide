@@ -4,6 +4,7 @@ import { netManager } from './net.js';
 import {
   DIFFICULTIES,
   LEVELS,
+  WINGS,
   SCREEN_W,
   SCREEN_H,
   HUD_H,
@@ -12,6 +13,7 @@ import {
   CLIFF_Y,
   MIN_FLIGHT_Y,
   buildLevel,
+  getPolarSink,
   getWindAt,
   getRidgeEffectAt,
   sampleTerrainHeight,
@@ -37,6 +39,8 @@ const btnStart = document.getElementById('btn-start');
 const btnPause = document.getElementById('btn-pause');
 const btnMenu = document.getElementById('btn-menu');
 const btnGfx = document.getElementById('btn-gfx');
+const btnWing = document.getElementById('btn-wing');
+const btnUnits = document.getElementById('btn-units');
 const btnSound = document.getElementById('btn-sound');
 const srStatus = document.getElementById('sr-status');
 const touchLeft = document.getElementById('touch-left');
@@ -55,6 +59,10 @@ const btnGuideClose = document.getElementById('btn-guide-close');
 const btnGuideCloseTop = document.getElementById('btn-guide-close-top');
 
 const HIGH_SCORE_KEY = 'hangglider_c64_highscore';
+const WING_KEY = 'hangglider_wing';
+const UNITS_KEY = 'hangglider_units';
+const CONTROLS_KEY = 'hangglider_controls';
+const KMH_PER_MPH = 1.609344;
 
 const ALL_GAME_MODES = [
   { id: '1p_time', label: '1P ELAPSED TIME', mobile: true },
@@ -79,7 +87,8 @@ const p2Keys = { left: false, right: false, up: false, down: false };
 
 let state = 'title'; // 'title' | 'playing' | 'paused' | 'turn_handoff' | 'flight_summary' | 'level_clear' | 'game_over' | 'victory'
 let selectedModeIdx = 0;
-let menuFocusIdx = 0; // 0..modes.length-1 = modes, +0 = VARIO, +1 = DIFFICULTY, +2 = SERIES
+let menuFocusIdx = 0; // 0..modes.length-1 = modes, +0 = VARIO, +1 = DIFFICULTY, +2 = SERIES, +3 = CONTROLS
+const SETTING_ROWS = 4;
 let selectedDiffIdx = 1; // 0: EASY, 1: MEDIUM, 2: HARD
 let gameMode = ALL_GAME_MODES[0].id;
 let varioMode = false;
@@ -107,6 +116,149 @@ function toggleGraphicsStyle() {
 }
 
 applyCanvasResolution();
+
+// Selected wing. Its look and flight physics (WINGS in levels.js) lock in at launch
+let wingType = localStorage.getItem(WING_KEY) === 'para' ? 'para' : 'hang'; // 'hang' | 'para'
+let remoteWingType = 'hang'; // Network opponent's choice
+
+function updateWingButton() {
+  if (!btnWing) return;
+  btnWing.setAttribute('aria-pressed', String(wingType === 'para'));
+  btnWing.textContent = wingType === 'para' ? 'WING: PARAGLIDER' : 'WING: HANG GLIDER';
+}
+
+function toggleWingType() {
+  wingType = wingType === 'para' ? 'hang' : 'para';
+  updateWingButton();
+  try {
+    localStorage.setItem(WING_KEY, wingType);
+  } catch {
+    // Ignore storage errors
+  }
+  const wingLabel = wingType === 'para' ? 'paraglider' : 'hang glider';
+  const localRacer = getLocalRacer();
+  if ((state === 'playing' || state === 'paused') && localRacer.state !== 'ready') {
+    if (localRacer.wing !== wingType) showBanner(`NEXT LAUNCH: ${wingLabel}`, 2.0);
+    announce(`Wing changes to ${wingLabel} at next launch.`);
+  } else {
+    announce(`Wing set to ${wingLabel}.`);
+  }
+  canvas.focus();
+}
+
+function getLocalRacer() {
+  return gameMode === 'net_2p' && netManager.role === 'guest' ? racer2 : glider;
+}
+
+function getWingFor(racer) {
+  if (gameMode === 'net_2p' && racer !== getLocalRacer()) return remoteWingType;
+  return racer.wing || wingType;
+}
+
+function getWingSpecs(racer) {
+  return WINGS[getWingFor(racer)];
+}
+
+function getAirspeed(racer) {
+  const w = getWingSpecs(racer);
+  return Math.max(w.stallSpeed, w.trimSpeed + racer.diveBoost);
+}
+
+updateWingButton();
+
+// 'classic': speed returns to trim when Up/Down is released. 'set': speed holds where you leave it
+let controlMode = localStorage.getItem(CONTROLS_KEY) === 'set' ? 'set' : 'classic';
+
+function toggleControlMode() {
+  controlMode = controlMode === 'set' ? 'classic' : 'set';
+  try {
+    localStorage.setItem(CONTROLS_KEY, controlMode);
+  } catch {
+    // Ignore storage errors
+  }
+  announce(`Controls: ${controlMode === 'set' ? 'set speed' : 'classic'}.`);
+}
+
+// Set Speed handling
+const TAP_HOLD_DELAY = 0.25; // Seconds before a held key starts changing speed steadily
+const SET_SPEED_RATE = 18; // MPH per second while a key is held, above trim speed
+const ZOOM_ENERGY = 0.019; // Height traded per MPH of speed gained or lost, times airspeed
+
+// Moves the racer's airspeed towards the speed the pilot has set. Returns the acceleration (MPH/s)
+function updateSetSpeed(racer, ctrlKeys, wing, slowRange, dt) {
+  // Both keys together return to trim; ignore the keys until both are released
+  if (ctrlKeys.up && ctrlKeys.down) {
+    racer.setBoost = 0;
+    racer.speedKeyLock = true;
+  } else if (!ctrlKeys.up && !ctrlKeys.down) {
+    racer.speedKeyLock = false;
+  }
+  const dir = racer.speedKeyLock ? 0 : (ctrlKeys.down ? 1 : 0) - (ctrlKeys.up ? 1 : 0);
+  if (dir !== racer.speedKeyDir) {
+    racer.speedKeyDir = dir;
+    racer.speedKeyHold = 0;
+  } else if (dir !== 0) {
+    racer.speedKeyHold += dt;
+    if (racer.speedKeyHold > TAP_HOLD_DELAY) {
+      const slowSide = racer.setBoost < 0 || (racer.setBoost === 0 && dir < 0);
+      const rate = slowSide ? (2 * slowRange) / wing.stallTime : SET_SPEED_RATE;
+      racer.setBoost += dir * rate * dt;
+    }
+  }
+
+  // Turning inside a thermal returns to trim speed; flying straight through does not
+  if (racer.activeThermal && racer.turnTimer > 0) {
+    racer.setBoost = 0;
+  }
+  racer.setBoost = Math.max(-slowRange, Math.min(wing.maxDiveBoost, racer.setBoost));
+
+  const accel = Math.max(-20, Math.min(20, (racer.setBoost - racer.diveBoost) * 6));
+  racer.diveBoost += accel * dt;
+
+  // Nose attitude follows the speed being flown
+  const attitude = racer.diveBoost >= 0 ? racer.diveBoost / wing.maxDiveBoost : racer.diveBoost / slowRange;
+  racer.pitch += (attitude - racer.pitch) * Math.min(1, dt * 5.5);
+  return accel;
+}
+
+// Each key press changes the set speed by 1 MPH. Handled per press so quick taps are never missed
+function tapSetSpeed(racer, dir) {
+  if (controlMode !== 'set' || state !== 'playing' || racer.state !== 'flying' || racer.stallTimer > 0) return;
+  racer.setBoost = Math.round(racer.setBoost) + dir;
+}
+
+function returnToTrim(racer) {
+  if (controlMode === 'set' && state === 'playing' && racer.state === 'flying') racer.setBoost = 0;
+}
+
+// Speed units are display only: the game always simulates in MPH
+let speedUnits = localStorage.getItem(UNITS_KEY) === 'kmh' ? 'kmh' : 'mph'; // 'mph' | 'kmh'
+
+function updateUnitsButton() {
+  if (!btnUnits) return;
+  const label = speedUnits === 'kmh' ? 'KM/H' : 'MPH';
+  btnUnits.setAttribute('aria-label', `Speed units: ${label}`);
+  btnUnits.textContent = label;
+}
+
+function toggleSpeedUnits() {
+  speedUnits = speedUnits === 'kmh' ? 'mph' : 'kmh';
+  updateUnitsButton();
+  try {
+    localStorage.setItem(UNITS_KEY, speedUnits);
+  } catch {
+    // Ignore storage errors
+  }
+  announce(`Speeds shown in ${speedUnits === 'kmh' ? 'kilometres' : 'miles'} per hour.`);
+  canvas.focus();
+}
+
+function formatSpeed(mph) {
+  const value = Math.round(Math.abs(mph) * (speedUnits === 'kmh' ? KMH_PER_MPH : 1));
+  return String(value).padStart(2, '0');
+}
+
+updateUnitsButton();
 
 function getDifficulty() {
   return DIFFICULTIES[selectedDiffIdx % DIFFICULTIES.length];
@@ -163,6 +315,11 @@ function createRacer(offsetX = -2) {
     finished: false,
     finishTime: null,
     maxReachX: CLIFF_X + offsetX,
+    wing: null, // Set at launch: 'hang' | 'para'
+    setBoost: 0, // Set Speed controls: chosen speed relative to trim
+    speedKeyDir: 0,
+    speedKeyHold: 0,
+    speedKeyLock: false,
     activeThermal: null,
     activeSink: null,
   };
@@ -436,7 +593,9 @@ function launchRacers() {
   if (gameMode === 'net_2p' && netManager.role === 'guest') return;
 
   const startX = CLIFF_X + 6;
-  const startVx = 24 + getWindAt(level, startX);
+  glider.wing = wingType;
+  if (gameMode === '2p_sim') racer2.wing = wingType;
+  const startVx = getWingSpecs(glider).trimSpeed - 1 + getWindAt(level, startX);
 
   glider.state = 'flying';
   glider.x = startX;
@@ -537,7 +696,7 @@ function turnRacer(racer, newFacing, isP1 = true) {
     const coreFactor = getThermalCoreFactor(racer, racer.activeThermal);
     racer.thermalBoost = 1.4;
     racer.thermalCombo = Math.min(6, racer.thermalCombo + 1);
-    racer.vy = Math.min(racer.vy, -8.5 * coreFactor);
+    racer.vy = Math.min(racer.vy, -8.5 * coreFactor * getWingSpecs(racer).thermalClimb);
     if (isP1) score += 20 * racer.thermalCombo;
     sidAudio.playThermalLift(racer.thermalCombo);
   }
@@ -557,6 +716,11 @@ function cycleMenuSetting(rowIdx, dir = 1) {
   }
   if (rowIdx === modes.length + 2) {
     endlessMode = !endlessMode;
+    sidAudio.playTurn();
+    return true;
+  }
+  if (rowIdx === modes.length + 3) {
+    toggleControlMode();
     sidAudio.playTurn();
     return true;
   }
@@ -597,7 +761,7 @@ window.addEventListener('keydown', (e) => {
 
   if (state === 'title') {
     const modes = getAvailableModes();
-    const totalRows = modes.length + 3; // modes + VARIO + DIFFICULTY + SERIES
+    const totalRows = modes.length + SETTING_ROWS; // modes + VARIO + DIFFICULTY + SERIES + CONTROLS
     if (e.key === 'ArrowUp') {
       menuFocusIdx = (menuFocusIdx - 1 + totalRows) % totalRows;
       if (menuFocusIdx < modes.length) selectedModeIdx = menuFocusIdx;
@@ -639,6 +803,11 @@ window.addEventListener('keydown', (e) => {
       sidAudio.playTurn();
       return;
     }
+    if (e.key === 'c' || e.key === 'C') {
+      toggleControlMode();
+      sidAudio.playTurn();
+      return;
+    }
     if (e.key === '?') {
       openGuideDialog();
       return;
@@ -655,8 +824,10 @@ window.addEventListener('keydown', (e) => {
     if (!p1Keys.right) turnRacer(localRacer, 1, localIsP1);
     p1Keys.right = true;
   } else if (e.key === 'ArrowUp') {
+    if (!p1Keys.up) tapSetSpeed(localRacer, -1);
     p1Keys.up = true;
   } else if (e.key === 'ArrowDown') {
+    if (!p1Keys.down) tapSetSpeed(localRacer, 1);
     p1Keys.down = true;
   }
 
@@ -670,8 +841,10 @@ window.addEventListener('keydown', (e) => {
       if (!p2Keys.right) turnRacer(racer2, 1, false);
       p2Keys.right = true;
     } else if (k === 'w') {
+      if (!p2Keys.up) tapSetSpeed(racer2, -1);
       p2Keys.up = true;
     } else if (k === 's') {
+      if (!p2Keys.down) tapSetSpeed(racer2, 1);
       p2Keys.down = true;
     }
   }
@@ -699,6 +872,8 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (e.key === 'm' || e.key === 'M') {
     toggleMute();
+  } else if (e.key === 't' || e.key === 'T') {
+    returnToTrim(localRacer);
   } else if (e.key === 'g' || e.key === 'G') {
     toggleGraphicsStyle();
   } else if (e.key === 'Escape' && state !== 'title') {
@@ -722,6 +897,8 @@ window.addEventListener('keyup', (e) => {
 btnStart.addEventListener('click', startNewGame);
 btnPause.addEventListener('click', togglePause);
 if (btnMenu) btnMenu.addEventListener('click', returnToMenu);
+if (btnWing) btnWing.addEventListener('click', toggleWingType);
+if (btnUnits) btnUnits.addEventListener('click', toggleSpeedUnits);
 if (btnGfx) btnGfx.addEventListener('click', toggleGraphicsStyle);
 btnSound.addEventListener('click', toggleMute);
 
@@ -734,7 +911,7 @@ canvas.addEventListener('click', (e) => {
     const cx = ((e.clientX - rect.left) / rect.width) * SCREEN_W;
     const cy = ((e.clientY - rect.top) / rect.height) * SCREEN_H;
     const modes = getAvailableModes();
-    const lineCount = modes.length + (isMobileDevice() ? 4 : 5);
+    const lineCount = modes.length + SETTING_ROWS + (isMobileDevice() ? 1 : 2);
     const boxH = Math.max(122, 40 + lineCount * 12);
     const boxY = Math.max(HUD_H + 4, Math.round((SCREEN_H + HUD_H - boxH) / 2));
 
@@ -776,6 +953,11 @@ canvas.addEventListener('click', (e) => {
       const seriesRowY = boxY + 33 + (modes.length + 2) * 12;
       if (cy >= seriesRowY - 3 && cy <= seriesRowY + 9) {
         menuFocusIdx = modes.length + 2;
+        cycleMenuSetting(menuFocusIdx, 1);
+      }
+      const controlsRowY = boxY + 33 + (modes.length + 3) * 12;
+      if (cy > controlsRowY - 3 && cy <= controlsRowY + 9) {
+        menuFocusIdx = modes.length + 3;
         cycleMenuSetting(menuFocusIdx, 1);
       }
     }
@@ -866,12 +1048,13 @@ bindTouchHold(
   () => {
     if (state === 'title') {
       const modes = getAvailableModes();
-      const totalRows = modes.length + 3;
+      const totalRows = modes.length + SETTING_ROWS;
       menuFocusIdx = (menuFocusIdx - 1 + totalRows) % totalRows;
       if (menuFocusIdx < modes.length) selectedModeIdx = menuFocusIdx;
       sidAudio.playTurn();
       return;
     }
+    if (!p1Keys.up) tapSetSpeed(getLocalRacer(), -1);
     p1Keys.up = true;
   },
   () => {
@@ -884,12 +1067,13 @@ bindTouchHold(
   () => {
     if (state === 'title') {
       const modes = getAvailableModes();
-      const totalRows = modes.length + 3;
+      const totalRows = modes.length + SETTING_ROWS;
       menuFocusIdx = (menuFocusIdx + 1) % totalRows;
       if (menuFocusIdx < modes.length) selectedModeIdx = menuFocusIdx;
       sidAudio.playTurn();
       return;
     }
+    if (!p1Keys.down) tapSetSpeed(getLocalRacer(), 1);
     p1Keys.down = true;
   },
   () => {
@@ -918,6 +1102,7 @@ netManager.onStatus = (msg, isError = false) => {
 netManager.onConnected = (role) => {
   if (netDialog && netDialog.open) netDialog.close();
   gameMode = 'net_2p';
+  remoteWingType = 'hang';
   if (role === 'host') {
     startNewGame();
   } else {
@@ -974,7 +1159,8 @@ netManager.onMessage = (msg) => {
     if (typeof msg.wind === 'number') level.windX = msg.wind;
     if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
     const startX = CLIFF_X + 6;
-    const startVx = 24 + getWindAt(level, startX);
+    getLocalRacer().wing = wingType;
+    const startVx = getWingSpecs(getLocalRacer()).trimSpeed - 1 + getWindAt(level, startX);
     glider.state = 'flying';
     glider.x = startX;
     glider.y = CLIFF_Y - 9;
@@ -995,6 +1181,7 @@ netManager.onMessage = (msg) => {
     if (typeof msg.wind === 'number') level.windX = msg.wind;
     if (typeof msg.windSeed === 'number') level.windSeed = msg.windSeed;
     if (msg.p1) {
+      remoteWingType = msg.p1.w === 'para' ? 'para' : 'hang';
       glider.x = blendNetCoord(glider.x, msg.p1.x);
       glider.y = blendNetCoord(glider.y, msg.p1.y);
       glider.vx = msg.p1.vx ?? 0;
@@ -1015,6 +1202,7 @@ netManager.onMessage = (msg) => {
       level.dustDevils = msg.dd;
     }
   } else if (msg.t === 'p2' && netManager.role === 'host') {
+    remoteWingType = msg.w === 'para' ? 'para' : 'hang';
     racer2.x = blendNetCoord(racer2.x, msg.x);
     racer2.y = blendNetCoord(racer2.y, msg.y);
     racer2.vx = msg.vx ?? 0;
@@ -1182,68 +1370,83 @@ function updateHumanRacer(racer, ctrlKeys, dt, label, isPrimary) {
   }
 
   if (racer.state === 'flying') {
+    const wing = getWingSpecs(racer);
+    const slowRange = wing.trimSpeed - wing.stallSpeed;
     if (racer.stallTimer > 0) {
-      // Stalled nose-drop (~1s): drops rapidly while recovering airspeed
+      // Stalled nose-drop (wing.stallRecovery seconds): drops rapidly while recovering airspeed
       racer.stallTimer = Math.max(0, racer.stallTimer - dt);
       racer.pitch += (1.0 - racer.pitch) * Math.min(1, dt * 8);
       racer.diveBoost = Math.min(3, racer.diveBoost + 9.0 * dt);
       const localWind = getWindAt(level, racer.x);
-      const airspeed = 25 + racer.diveBoost;
+      const airspeed = wing.trimSpeed + racer.diveBoost;
       const targetVx = racer.facing * airspeed + localWind;
       racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
-      racer.vy += (28 - racer.vy) * Math.min(1, dt * 5.5);
+      racer.vy += (wing.stallDrop - racer.vy) * Math.min(1, dt * 5.5);
     } else {
+      const setSpeed = controlMode === 'set';
+      let setAccel = 0;
       let targetPitch = 0;
       if (ctrlKeys.up) targetPitch = -1;
       else if (ctrlKeys.down) targetPitch = 1;
       const pitchRate = targetPitch === 0 ? 2.8 : 5.5;
-      racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * pitchRate);
-      if (targetPitch === 0 && Math.abs(racer.pitch) < 0.01) racer.pitch = 0;
+      if (!setSpeed) {
+        racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * pitchRate);
+        if (targetPitch === 0 && Math.abs(racer.pitch) < 0.01) racer.pitch = 0;
+      }
 
-      // Diving accelerates over time; flaring slows progressively down toward stall speed (AS:11)
-      if (ctrlKeys.down) {
-        racer.diveBoost = Math.min(24, racer.diveBoost + (racer.diveBoost < 0 ? 15 : 9.5) * dt);
+      // Diving accelerates over time; flaring slows progressively down toward stall speed
+      if (setSpeed) {
+        setAccel = updateSetSpeed(racer, ctrlKeys, wing, slowRange, dt);
+      } else if (ctrlKeys.down) {
+        racer.diveBoost = Math.min(wing.maxDiveBoost, racer.diveBoost + (racer.diveBoost < 0 ? 15 : 9.5) * dt);
       } else if (ctrlKeys.up) {
-        const decel = racer.diveBoost > 0 ? 16 : 5.5;
-        racer.diveBoost = Math.max(-14, racer.diveBoost - decel * dt);
+        const decel = racer.diveBoost > 0 ? 16 : slowRange / wing.stallTime;
+        racer.diveBoost = Math.max(-slowRange, racer.diveBoost - decel * dt);
       } else if (racer.diveBoost > 0) {
         racer.diveBoost = Math.max(0, racer.diveBoost - 6.5 * dt);
       } else if (racer.diveBoost < 0) {
-        racer.diveBoost = Math.min(0, racer.diveBoost + 7.5 * dt);
+        racer.diveBoost = Math.min(0, racer.diveBoost + (slowRange / 1.9) * dt);
       }
 
       const localWind = getWindAt(level, racer.x);
-      const airspeed = Math.max(11, 25 + racer.diveBoost);
+      const airspeed = getAirspeed(racer);
       const turnSlowdown = racer.turnTimer > 0 ? 0.4 : 1;
       const targetVx = racer.facing * airspeed * turnSlowdown + localWind;
       racer.vx += (targetVx - racer.vx) * Math.min(1, dt * 4.5);
 
       // Zoom climb when flaring with airspeed (stronger out of a dive); mush/sink near stall
       let pitchSink;
-      if (racer.pitch >= 0) {
+      if (setSpeed) {
+        // Sink from the wing's polar, plus height traded for speed (or speed for height)
+        pitchSink =
+          getPolarSink(wing, airspeed) - wing.trimSpeed / wing.glideRatio + ZOOM_ENERGY * airspeed * setAccel;
+      } else if (racer.pitch >= 0) {
         pitchSink = racer.pitch * (4.0 + racer.diveBoost * 0.12);
       } else if (racer.diveBoost >= 0) {
         pitchSink = racer.pitch * (2.8 + racer.diveBoost * 0.73);
       } else {
-        pitchSink = racer.pitch * 2.8 * Math.max(0, 1 + racer.diveBoost / 12) + (-racer.diveBoost * 0.28);
+        const slowness = (-racer.diveBoost / slowRange) * 14; // 0 at trim speed, 14 at stall
+        pitchSink = racer.pitch * 2.8 * Math.max(0, 1 - slowness / 12) + slowness * 0.28;
       }
-      let targetVy = level.baseSink + pitchSink + getRidgeEffectAt(level, racer.x, racer.y);
+      let targetVy = wing.trimSpeed / wing.glideRatio + pitchSink + getRidgeEffectAt(level, racer.x, racer.y);
       if (racer.activeThermal) {
         const coreFactor = getThermalCoreFactor(racer, racer.activeThermal);
-        const passiveLift = -2.0 * coreFactor;
-        const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength * coreFactor : 0;
+        const passiveLift = -2.0 * coreFactor * wing.thermalClimb;
+        const turnLift = racer.thermalBoost > 0 ? -racer.activeThermal.strength * coreFactor * wing.thermalClimb : 0;
         targetVy = passiveLift + turnLift + getRidgeEffectAt(level, racer.x, racer.y);
+        if (setSpeed) targetVy += pitchSink; // Flying fast through lift gains less height
       } else if (racer.activeSink) {
         targetVy += racer.activeSink.strength;
       }
       racer.vy += (targetVy - racer.vy) * Math.min(1, dt * 3.8);
 
-      // Trigger stall if flared all the way down to stall speed (AS <= 11.2)
-      if (airspeed <= 11.2) {
-        racer.stallTimer = 1.0;
+      // Trigger stall if flared all the way down to stall speed
+      if (airspeed <= wing.stallSpeed + 0.2) {
+        racer.stallTimer = wing.stallRecovery;
+        racer.setBoost = 0; // Set Speed controls recover to trim speed
         racer.pitch = 1.0;
         racer.diveBoost = -4;
-        racer.vy = Math.max(racer.vy, 24);
+        racer.vy = Math.max(racer.vy, wing.stallDrop * (24 / 28));
       }
     }
 
@@ -1633,6 +1836,7 @@ function updatePlaying(dt) {
             leg: glider.leg,
             st: glider.state,
             fin: glider.finished,
+            w: getWingFor(glider),
           },
           th: level.thermals,
           dd: level.dustDevils,
@@ -1664,6 +1868,7 @@ function updatePlaying(dt) {
           st: racer2.state,
           er: racer2.endReason,
           fin: racer2.finished,
+          w: getWingFor(racer2),
         });
       }
       if (p2Status === 'crashed' || p2Status === 'landed') {
@@ -1762,11 +1967,8 @@ function drawHud() {
   const isGuest = gameMode === 'net_2p' && netManager.role === 'guest';
   const isSpectating = gameMode === 'net_2p' && spectateTimer >= 2.0;
   const hudRacer = isSpectating ? (isGuest ? glider : racer2) : isGuest ? racer2 : glider;
-  const airspeedVal =
-    hudRacer.state === 'flying'
-      ? Math.round(Math.max(11, 25 + hudRacer.diveBoost))
-      : 0;
-  const groundspeedVal = hudRacer.state === 'flying' ? Math.round(Math.abs(hudRacer.vx)) : 0;
+  const airspeedVal = hudRacer.state === 'flying' ? getAirspeed(hudRacer) : 0;
+  const groundspeedVal = hudRacer.state === 'flying' ? hudRacer.vx : 0;
 
   if (gameMode === '2p_sim' || gameMode === 'net_2p') {
     drawPixelText(ctx, `P1:${glider.leg === 'out' ? 'O' : glider.leg === 'back' ? 'B' : 'L'} P2:${racer2.leg === 'out' ? 'O' : racer2.leg === 'back' ? 'B' : 'L'}`, 4, 4, C64.YELLOW, 1);
@@ -1776,22 +1978,22 @@ function drawHud() {
     drawPixelText(ctx, `GLD:${lives}`, 4, 4, C64.LIGHT_GREEN, 1);
   }
 
-  drawPixelText(ctx, `AS:${String(airspeedVal).padStart(2, '0')}`, 62, 4, C64.WHITE, 1);
-  drawPixelText(ctx, `GS:${String(groundspeedVal).padStart(2, '0')}`, 96, 4, C64.LIGHT_GREEN, 1);
+  drawPixelText(ctx, `AS:${formatSpeed(airspeedVal)}`, 60, 4, C64.WHITE, 1);
+  drawPixelText(ctx, `GS:${formatSpeed(groundspeedVal)}`, 93, 4, C64.LIGHT_GREEN, 1);
 
   const currentWind = getWindAt(level, hudRacer.x);
   const windArrow = currentWind >= 0 ? '>' : '<';
-  const windSpd = String(Math.abs(currentWind)).padStart(2, '0');
-  drawPixelText(ctx, `WND:${windArrow}${windSpd}`, 130, 4, C64.CYAN, 1);
+  drawPixelText(ctx, `WND:${windArrow}${formatSpeed(currentWind)}`, 126, 4, C64.CYAN, 1);
+  drawPixelText(ctx, speedUnits === 'kmh' ? 'KM/H' : 'MPH', 171, 4, C64.LIGHT_GREY, 1);
 
   const diff = getDifficulty();
   const diffShort = diff.id === 'medium' ? 'MED' : diff.label;
   const diffColor =
     diff.id === 'easy' ? C64.LIGHT_GREEN : diff.id === 'hard' ? C64.LIGHT_RED : C64.YELLOW;
-  drawPixelText(ctx, diffShort, 176, 4, diffColor, 1);
+  drawPixelText(ctx, diffShort, 198, 4, diffColor, 1);
 
   if (varioMode) {
-    drawPixelText(ctx, 'VARIO', 204, 4, C64.YELLOW, 1);
+    drawPixelText(ctx, 'VARIO', 225, 4, C64.YELLOW, 1);
   } else {
     // Speed-to-Fly / Vertical Speed Indicator (hidden in Vario Mode)
     const vs = hudRacer.state === 'flying' ? -hudRacer.vy : 0;
@@ -1806,23 +2008,23 @@ function drawHud() {
     // Crisp 5x5 pixel arrow (up if climbing, down if sinking)
     ctx.fillStyle = vsColor;
     if (vs >= 0.5) {
-      ctx.fillRect(206, 4, 1, 1);
-      ctx.fillRect(205, 5, 3, 1);
-      ctx.fillRect(204, 6, 5, 1);
-      ctx.fillRect(206, 7, 1, 3);
+      ctx.fillRect(227, 4, 1, 1);
+      ctx.fillRect(226, 5, 3, 1);
+      ctx.fillRect(225, 6, 5, 1);
+      ctx.fillRect(227, 7, 1, 3);
     } else if (hudRacer.state === 'flying') {
-      ctx.fillRect(206, 4, 1, 3);
-      ctx.fillRect(204, 7, 5, 1);
-      ctx.fillRect(205, 8, 3, 1);
-      ctx.fillRect(206, 9, 1, 1);
+      ctx.fillRect(227, 4, 1, 3);
+      ctx.fillRect(225, 7, 5, 1);
+      ctx.fillRect(226, 8, 3, 1);
+      ctx.fillRect(227, 9, 1, 1);
     } else {
-      ctx.fillRect(204, 7, 4, 1);
+      ctx.fillRect(225, 7, 4, 1);
     }
     const sign = vs >= 0.5 ? '+' : hudRacer.state === 'flying' && vs <= -0.5 ? '-' : ' ';
-    drawPixelText(ctx, `${sign}${String(vsAbs).padStart(2, '0')}`, 211, 4, vsColor, 1);
+    drawPixelText(ctx, `${sign}${String(vsAbs).padStart(2, '0')}`, 232, 4, vsColor, 1);
   }
 
-  drawPixelText(ctx, `ELAPSED:${formatTime(elapsedTime)}`, 316, 4, C64.LIGHT_GREY, 1, 'right');
+  drawPixelText(ctx, `TIME:${formatTime(elapsedTime)}`, 316, 4, C64.LIGHT_GREY, 1, 'right');
 
   const legProgress = hudRacer.leg === 'out'
     ? Math.max(0, Math.min(1, (hudRacer.x - CLIFF_X) / (level.pylonX - CLIFF_X))) * 0.5
@@ -1887,15 +2089,15 @@ function render() {
   if (state !== 'title') {
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {
       if (racer2.state === 'crashing' || racer2.state === 'crashed') {
-        drawWreckage(ctx, racer2, camX, true, graphicsStyle);
+        drawWreckage(ctx, racer2, camX, true, graphicsStyle, getWingFor(racer2));
       } else {
-        drawGlider(ctx, racer2, camX, elapsed, true, graphicsStyle);
+        drawGlider(ctx, racer2, camX, elapsed, true, graphicsStyle, getWingFor(racer2));
       }
     }
     if (glider.state === 'crashing' || glider.state === 'crashed') {
-      drawWreckage(ctx, glider, camX, gameMode === '2p_turn' && turnPlayer === 2, graphicsStyle);
+      drawWreckage(ctx, glider, camX, gameMode === '2p_turn' && turnPlayer === 2, graphicsStyle, getWingFor(glider));
     } else {
-      drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2, graphicsStyle);
+      drawGlider(ctx, glider, camX, elapsed, gameMode === '2p_turn' && turnPlayer === 2, graphicsStyle, getWingFor(glider));
     }
     drawImpactPuffs(ctx, impactPuffs, camX, graphicsStyle);
     if (gameMode === '2p_sim' || gameMode === 'net_2p') {
@@ -1924,6 +2126,10 @@ function render() {
       readyLabel = 'WAITING FOR HOST TO LAUNCH';
     }
     drawPixelText(ctx, readyLabel, SCREEN_W / 2, 74, blink ? C64.YELLOW : C64.WHITE, 1, 'center', C64.BLACK);
+    if (controlMode === 'set') {
+      const hint = isMobileDevice() ? 'SET SPEED: UP+DOWN FOR TRIM' : 'UP:SLOWER  DOWN:FASTER  T:TRIM';
+      drawPixelText(ctx, hint, SCREEN_W / 2, 88, C64.CYAN, 1, 'center', C64.BLACK);
+    }
   } else if (state === 'playing' && bannerTimer > 0) {
     drawPixelText(ctx, bannerMsg, SCREEN_W / 2, 60, C64.YELLOW, 1, 'center', C64.BLACK);
   } else if (state === 'playing' && glider.leg === 'landing' && glider.state === 'flying') {
@@ -1932,7 +2138,7 @@ function render() {
 
   if (state === 'title') {
     const modes = getAvailableModes();
-    const totalRows = modes.length + 3;
+    const totalRows = modes.length + SETTING_ROWS;
     const focusIdx = menuFocusIdx % totalRows;
     const activeModeIdx = selectedModeIdx % modes.length;
     const diff = getDifficulty();
@@ -1966,6 +2172,12 @@ function render() {
     lines.push({
       text: `${seriesFocused ? '> ' : '  '}SERIES: ${endlessMode ? 'ENDLESS' : '3-RACE'}${seriesFocused ? ' <' : '  '}`,
       color: seriesFocused ? C64.LIGHT_GREEN : endlessMode ? C64.CYAN : C64.LIGHT_GREY,
+    });
+
+    const controlsFocused = focusIdx === modes.length + 3;
+    lines.push({
+      text: `${controlsFocused ? '> ' : '  '}CONTROLS: ${controlMode === 'set' ? 'SET SPEED' : 'CLASSIC'}${controlsFocused ? ' <' : '  '}`,
+      color: controlsFocused ? C64.LIGHT_GREEN : controlMode === 'set' ? C64.CYAN : C64.LIGHT_GREY,
     });
 
     if (isMobileDevice()) {

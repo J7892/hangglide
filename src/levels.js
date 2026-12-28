@@ -42,6 +42,44 @@ export const DIFFICULTIES = [
   },
 ];
 
+// Flight characteristics per wing. Speeds are in MPH. Still-air sink rate = trimSpeed / glideRatio.
+export const WINGS = {
+  hang: {
+    trimSpeed: 25, // Hands-off airspeed (AS on the HUD)
+    glideRatio: 12, // Best glide 12:1
+    maxDiveBoost: 24, // Extra airspeed in a full dive (top speed 49)
+    topSpeedSink: 8.9, // Set Speed controls: sink rate when holding top speed
+    stallSpeed: 18,
+    stallTime: 2.5, // Seconds of held flare to slow from trim speed to a stall
+    buffetBoost: -5, // Wing shakes as a stall warning at this speed below trim
+    thermalClimb: 1.0, // Multiplier on thermal lift
+    stallRecovery: 1.0, // Seconds of nose-drop after a stall
+    stallDrop: 13.7, // Sink rate during that nose-drop
+  },
+  para: {
+    trimSpeed: 19,
+    glideRatio: 10, // Best glide 10:1
+    maxDiveBoost: 14, // Top speed 33
+    topSpeedSink: 7.6,
+    stallSpeed: 15,
+    stallTime: 2.5,
+    buffetBoost: -2.9,
+    thermalClimb: 1.1,
+    stallRecovery: 1.5,
+    stallDrop: 18,
+  },
+};
+
+// Speed polar for Set Speed controls: still-air sink rate at a steady airspeed.
+// A parabola whose best glide is exactly glideRatio at trimSpeed and which reaches
+// topSpeedSink at top speed. Minimum sink falls a little below trim speed.
+export function getPolarSink(wing, airspeed) {
+  const dv = airspeed - wing.trimSpeed;
+  const topSpeed = wing.trimSpeed + wing.maxDiveBoost;
+  const curve = (wing.topSpeedSink - topSpeed / wing.glideRatio) / wing.maxDiveBoost ** 2;
+  return airspeed / wing.glideRatio + curve * dv * dv;
+}
+
 export const LEVELS = [
   {
     id: 1,

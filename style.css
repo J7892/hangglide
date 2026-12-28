@@ -83,7 +83,7 @@ h1 {
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 button {
@@ -100,6 +100,13 @@ button {
   cursor: pointer;
   box-shadow: 0 2px 0 #14110e;
   transition: transform 0.06s ease, background-color 0.12s ease;
+}
+
+/* Compact toolbar so all buttons fit beside the title (:where keeps mobile rules in charge) */
+:where(.toolbar) button {
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  padding: 5px 9px;
 }
 
 button:hover {

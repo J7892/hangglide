@@ -1,5 +1,5 @@
 import { C64 } from './palette.js';
-import { CLIFF_X, CLIFF_Y, GROUND_Y, HUD_H, SCREEN_H, SCREEN_W } from './levels.js';
+import { CLIFF_X, CLIFF_Y, GROUND_Y, HUD_H, SCREEN_H, SCREEN_W, WINGS } from './levels.js';
 
 const gradientCache = new WeakMap();
 
@@ -683,10 +683,19 @@ export function drawImpactPuffs(ctx, puffs, camX, style = 'modern') {
   }
 }
 
-export function drawWreckage(ctx, glider, camX, isOpponent = false, style = 'modern') {
+export function drawWreckage(ctx, glider, camX, isOpponent = false, style = 'modern', wing = 'hang') {
   const gx = Math.round(glider.x - camX);
   const gy = Math.round(glider.y);
   if (gx < -24 || gx > SCREEN_W + 24) return;
+
+  if (wing === 'para') {
+    ctx.save();
+    ctx.translate(gx, gy);
+    if (style === 'modern') drawModernParagliderWreck(ctx, isOpponent);
+    else drawRetroParagliderWreck(ctx, isOpponent);
+    ctx.restore();
+    return;
+  }
 
   if (style === 'modern') {
     ctx.save();
@@ -748,12 +757,12 @@ export function drawWreckage(ctx, glider, camX, isOpponent = false, style = 'mod
   ctx.fillRect(gx + 2, gy + 1, 2, 2);
 }
 
-export function drawGlider(ctx, glider, camX, time, isOpponent = false, style = 'modern') {
+export function drawGlider(ctx, glider, camX, time, isOpponent = false, style = 'modern', wing = 'hang') {
   let gx = style === 'modern' ? glider.x - camX : Math.round(glider.x - camX);
   let gy = style === 'modern' ? glider.y : Math.round(glider.y);
 
   const isBuffeting =
-    glider.state === 'flying' && !glider.stallTimer && glider.diveBoost <= -10;
+    glider.state === 'flying' && !glider.stallTimer && glider.diveBoost <= WINGS[wing].buffetBoost;
   if (isBuffeting) {
     gy += Math.sin(time * 58) * 1.1;
   }
@@ -792,6 +801,13 @@ export function drawGlider(ctx, glider, camX, time, isOpponent = false, style = 
 
   const dir = glider.facing >= 0 ? 1 : -1;
   const banking = glider.turnTimer > 0;
+
+  if (wing === 'para') {
+    if (style === 'modern') drawModernParaglider(ctx, dir, banking, isOpponent);
+    else drawRetroParaglider(ctx, dir, banking, isOpponent);
+    ctx.restore();
+    return;
+  }
 
   if (style === 'modern') {
     drawModernGlider(ctx, dir, banking, isOpponent);
@@ -986,4 +1002,267 @@ function drawModernGlider(ctx, dir, banking, isOpponent) {
   ctx.fill();
   ctx.fillStyle = '#2b303a';
   ctx.fillRect(5.3, 1.0, 0.9, 0.9);
+}
+
+// --- Paraglider (arched fabric canopy, suspension lines, seated pilot) ---
+
+function drawModernParaglider(ctx, dir, banking, isOpponent) {
+  const colors = {
+    sailTop: isOpponent ? '#7fe089' : '#e6392f',
+    sailShade: isOpponent ? '#55b566' : '#b52a22',
+    sailUnder: isOpponent ? '#4c2b8f' : '#d8dde4',
+    frontBand: isOpponent ? '#5b35a8' : '#f4f7fa',
+    cellLine: isOpponent ? 'rgba(30, 90, 45, 0.6)' : 'rgba(110, 20, 15, 0.55)',
+    pod: isOpponent ? '#3a2d5c' : '#2d4b73',
+  };
+
+  ctx.scale(dir, 1);
+  if (banking) drawModernParagliderFront(ctx, colors);
+  else drawModernParagliderSide(ctx, colors);
+}
+
+// Side view, nose to the right: tall canopy, wide at the crown and tapering to the wingtip
+function drawModernParagliderSide(ctx, colors) {
+  // Lines from the wingtip and lower leading edge to the risers
+  ctx.strokeStyle = 'rgba(235, 240, 246, 0.6)';
+  ctx.lineWidth = 0.3;
+  ctx.beginPath();
+  for (const [lx, ly] of [[-1.9, -8.9], [-0.5, -8.8], [1, -8.7], [2.4, -8.7], [4.4, -11], [6.1, -13.7]]) {
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(0.6, 0.4);
+  }
+  ctx.stroke();
+
+  const cells = 9;
+  const cellH = 12.2 / cells;
+  const rearX = (i) => -3.6 + (1.6 * i) / cells;
+
+  ctx.save();
+  // Canopy outline
+  ctx.beginPath();
+  ctx.moveTo(-3.6, -21);
+  ctx.quadraticCurveTo(2, -21.8, 6.6, -21.3); // Crown
+  ctx.quadraticCurveTo(8.8, -21, 9, -20); // Rounded nose
+  ctx.quadraticCurveTo(6.6, -13, 2.4, -8.6); // Leading edge sloping back to the wingtip
+  ctx.lineTo(-2, -8.8); // Wingtip
+  for (let i = cells; i > 0; i--) {
+    // Rear edge, puffed slightly at each cell
+    ctx.quadraticCurveTo(rearX(i - 0.5) - 0.45, -21 + cellH * (i - 0.5), rearX(i - 1), -21 + cellH * (i - 1));
+  }
+  ctx.closePath();
+
+  const shade = ctx.createLinearGradient(0, -21, 0, -8.6);
+  shade.addColorStop(0, colors.sailTop);
+  shade.addColorStop(1, colors.sailShade);
+  ctx.fillStyle = shade;
+  ctx.fill();
+  ctx.clip();
+
+  // Front band: straight rear edge, narrowing towards the wingtip
+  ctx.fillStyle = colors.frontBand;
+  ctx.beginPath();
+  ctx.moveTo(5.4, -22);
+  ctx.lineTo(10, -22);
+  ctx.lineTo(10, -8);
+  ctx.lineTo(1.6, -8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Horizontal cell seams
+  ctx.strokeStyle = colors.cellLine;
+  ctx.lineWidth = 0.22;
+  ctx.beginPath();
+  for (let i = 1; i < cells; i++) {
+    const y = -21 + cellH * i;
+    ctx.moveTo(-4, y);
+    ctx.quadraticCurveTo(2, y - 0.3, 9.5, y + 0.4);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Seated harness with legs stretched forward
+  ctx.fillStyle = colors.pod;
+  ctx.beginPath();
+  ctx.moveTo(-2.6, 0.8);
+  ctx.quadraticCurveTo(-3.4, 4.6, 0.4, 4.7);
+  ctx.lineTo(5.6, 3.6);
+  ctx.lineTo(5.4, 2.6);
+  ctx.lineTo(1.0, 2.6);
+  ctx.lineTo(0.2, 0.6);
+  ctx.closePath();
+  ctx.fill();
+
+  // Raised arm on the brake handle
+  ctx.strokeStyle = '#e6392f';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(-0.4, 1.4);
+  ctx.lineTo(1.6, -1.2);
+  ctx.stroke();
+
+  // Helmet and visor
+  ctx.fillStyle = '#f2f5f8';
+  ctx.beginPath();
+  ctx.arc(-0.8, -0.4, 1.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2b303a';
+  ctx.fillRect(-0.2, -0.8, 0.9, 0.9);
+}
+
+// Front view, shown briefly while turning around
+function drawModernParagliderFront(ctx, colors) {
+  ctx.strokeStyle = 'rgba(235, 240, 246, 0.6)';
+  ctx.lineWidth = 0.3;
+  ctx.beginPath();
+  for (const [lx, ly] of [[-9.6, -10.3], [-6, -14.4], [-2, -16.7], [2, -16.7], [6, -14.4], [9.6, -10.3]]) {
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx < 0 ? -0.9 : 0.9, 1);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = colors.frontBand;
+  ctx.beginPath();
+  ctx.moveTo(-10.5, -9);
+  ctx.quadraticCurveTo(0, -29, 10.5, -9);
+  ctx.quadraticCurveTo(0, -25, -10.5, -9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = colors.sailTop;
+  ctx.beginPath();
+  ctx.moveTo(-10.5, -9);
+  ctx.quadraticCurveTo(0, -33, 10.5, -9);
+  ctx.quadraticCurveTo(0, -28.5, -10.5, -9);
+  ctx.closePath();
+  ctx.fill();
+
+  // Pilot facing the viewer, arms up on the brakes
+  ctx.strokeStyle = '#e6392f';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(-1.2, 1.8);
+  ctx.lineTo(-2.2, -0.8);
+  ctx.moveTo(1.2, 1.8);
+  ctx.lineTo(2.2, -0.8);
+  ctx.stroke();
+  ctx.fillStyle = colors.pod;
+  ctx.beginPath();
+  ctx.ellipse(0, 2.9, 1.9, 1.9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f2f5f8';
+  ctx.beginPath();
+  ctx.arc(0, 0, 1.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2b303a';
+  ctx.fillRect(-0.8, -0.3, 1.6, 0.8);
+}
+
+function drawRetroParaglider(ctx, dir, banking, isOpponent) {
+  const wingTop = isOpponent ? C64.LIGHT_GREEN : C64.YELLOW;
+  const wingMain = isOpponent ? C64.PURPLE : C64.RED;
+
+  ctx.scale(dir, 1);
+
+  if (banking) {
+    // Front view while turning around: stepped pixel arch
+    ctx.fillStyle = wingTop;
+    ctx.fillRect(-5, -21, 10, 2);
+    ctx.fillRect(-8, -19, 3, 3);
+    ctx.fillRect(5, -19, 3, 3);
+    ctx.fillStyle = wingMain;
+    ctx.fillRect(-5, -19, 10, 1);
+    ctx.fillRect(-10, -16, 3, 4);
+    ctx.fillRect(7, -16, 3, 4);
+    ctx.fillStyle = C64.LIGHT_GREY;
+    for (let i = 0; i < 5; i++) {
+      const off = 8 - Math.round(i * 1.6);
+      ctx.fillRect(-off - 1, -12 + i * 2, 1, 2);
+      ctx.fillRect(off, -12 + i * 2, 1, 2);
+    }
+    ctx.fillStyle = C64.WHITE;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.fillStyle = C64.CYAN;
+    ctx.fillRect(-2, 1, 4, 4);
+    return;
+  }
+
+  // Side view, nose to the right: [y, rear x, front band x, nose x] tapering to the wingtip
+  const rows = [
+    [-21, -4, 5, 8],
+    [-19, -4, 5, 9],
+    [-17, -3, 4, 8],
+    [-15, -3, 4, 7],
+    [-13, -3, 3, 5],
+    [-11, -2, 2, 4],
+  ];
+  rows.forEach(([y, rear, band, nose], i) => {
+    ctx.fillStyle = i === 0 ? wingTop : wingMain;
+    ctx.fillRect(rear, y, band - rear, 2);
+    ctx.fillStyle = isOpponent ? C64.LIGHT_GREEN : C64.WHITE;
+    ctx.fillRect(band, y, nose - band, 2);
+  });
+
+  // Lines from the wingtip to the pilot
+  ctx.fillStyle = C64.LIGHT_GREY;
+  ctx.fillRect(-2, -9, 1, 5);
+  ctx.fillRect(-1, -4, 1, 3);
+  ctx.fillRect(3, -9, 1, 3);
+  ctx.fillRect(2, -6, 1, 3);
+  ctx.fillRect(1, -3, 1, 2);
+
+  // Seated pilot, legs forward
+  ctx.fillStyle = C64.WHITE;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.fillStyle = C64.CYAN;
+  ctx.fillRect(-1, 1, 2, 3);
+  ctx.fillRect(0, 3, 4, 2);
+}
+function drawModernParagliderWreck(ctx, isOpponent) {
+  // Deflated canopy draped over the ground
+  ctx.fillStyle = isOpponent ? '#4c2b8f' : '#d8dde4';
+  ctx.beginPath();
+  ctx.moveTo(-13, 2);
+  ctx.quadraticCurveTo(-10, -2.5, -6, 0);
+  ctx.quadraticCurveTo(-2, -4, 2, -0.5);
+  ctx.quadraticCurveTo(5, -2, 7, 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = isOpponent ? '#7fe089' : '#e6392f';
+  ctx.beginPath();
+  ctx.moveTo(-12, 1);
+  ctx.quadraticCurveTo(-9.5, -2.5, -6, -0.2);
+  ctx.quadraticCurveTo(-2, -4, 2, -0.6);
+  ctx.quadraticCurveTo(-3, -1, -12, 1);
+  ctx.closePath();
+  ctx.fill();
+
+  // Slack lines to the pilot
+  ctx.strokeStyle = 'rgba(235, 240, 246, 0.7)';
+  ctx.lineWidth = 0.3;
+  ctx.beginPath();
+  ctx.moveTo(3, 0);
+  ctx.lineTo(9, 1.5);
+  ctx.moveTo(6, 1);
+  ctx.lineTo(9, 1.5);
+  ctx.stroke();
+
+  ctx.fillStyle = '#2d4b73';
+  ctx.fillRect(8, 0.8, 5, 2);
+  ctx.fillStyle = '#f2f5f8';
+  ctx.beginPath();
+  ctx.arc(13.5, 1.4, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawRetroParagliderWreck(ctx, isOpponent) {
+  ctx.fillStyle = isOpponent ? C64.PURPLE : C64.RED;
+  ctx.fillRect(-11, 0, 16, 2);
+  ctx.fillStyle = isOpponent ? C64.LIGHT_GREEN : C64.YELLOW;
+  ctx.fillRect(-9, -2, 5, 2);
+  ctx.fillRect(-2, -1, 5, 1);
+  ctx.fillStyle = C64.LIGHT_GREY;
+  ctx.fillRect(5, 1, 3, 1);
+  ctx.fillStyle = C64.CYAN;
+  ctx.fillRect(8, 1, 4, 2);
+  ctx.fillStyle = C64.WHITE;
+  ctx.fillRect(12, 1, 2, 2);
 }
